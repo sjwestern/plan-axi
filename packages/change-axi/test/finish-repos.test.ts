@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AxiError } from "axi-sdk-js";
 import { main } from "../src/cli.js";
+import { archiveChange } from "../src/archive.js";
 import { finishChange, planRepos } from "../src/finish.js";
 import type { RepoRuntime } from "../src/repos.js";
 import { leaseRepoWorktree } from "../src/start.js";
@@ -206,5 +207,62 @@ describe("finish across repos", { timeout: 30000 }, () => {
     expect(planRepos({ root: dir }, S, new Map())).toHaveLength(2);
     writeFileSync(prop, readFileSync(prop, "utf8").replace("Repos: api, web\n", ""));
     expect(planRepos({ root: dir }, S, new Map())).toEqual([]);
+  });
+});
+
+describe("archive docs impact across repos", { timeout: 30000 }, () => {
+  const impact = (body: string): void => {
+    const prop = join(wt, `specs/changes/active/${S}/proposal.md`);
+    writeFileSync(prop, readFileSync(prop, "utf8").replace("None - test", body));
+    sh(wt, "add", "-A");
+    sh(wt, "commit", "-q", "-m", "docs impact");
+  };
+  const arch = (rts: Map<string, RepoRuntime>, skip = false) => archiveChange({ root: wt }, S, { dryRun: true, commit: true, skipDocsCheck: skip, runtimes: rts });
+
+  it("finds a changed doc in the repo worktree from a dry run", () => {
+    const { rts, apiWt } = setup();
+    mkdirSync(join(apiWt, "docs"));
+    commit(apiWt, "docs/a.md");
+    impact("- `api:docs/a.md` - new");
+    expect(arch(rts).untouched).toEqual([]);
+  });
+
+  it("reports an unchanged doc as untouched; the skip flag clears it", () => {
+    const { api, rts, apiWt } = setup();
+    mkdirSync(join(api.path, "docs"));
+    commit(api.path, "docs/a.md");
+    sh(apiWt, "merge", "-q", "main");
+    impact("- `api:docs/a.md` - edit");
+    expect(() => arch(rts)).toThrow(/not changed since the plan commit/);
+    expect(arch(rts, true).untouched).toEqual(["api:docs/a.md"]);
+  });
+
+  it("fails on a missing doc even with the skip flag", () => {
+    const { rts } = setup();
+    impact("- `api:docs/nope.md` - new");
+    expect(() => arch(rts, true)).toThrow(/api:docs\/nope\.md but it does not exist/);
+  });
+
+  it("rejects an unknown repo prefix", () => {
+    const { rts } = setup();
+    impact("- `other:docs/a.md` - new");
+    expect(() => arch(rts)).toThrow(/unknown repo "other"/);
+  });
+
+  it("rejects a prefixed ADR path", () => {
+    const { rts } = setup();
+    impact("- `api:docs/decisions/0001-x.md` - new");
+    expect(() => arch(rts)).toThrow(/ADRs live in the plan repo/);
+  });
+
+  it("checks existence only when the repo branch is gone", () => {
+    const { api, rts, apiWt } = setup();
+    mkdirSync(join(api.path, "docs"));
+    commit(api.path, "docs/a.md");
+    api.rt.treehouse(["return", "1"]);
+    sh(api.path, "branch", "-D", S);
+    expect(existsSync(apiWt)).toBe(false);
+    impact("- `api:docs/a.md` - edit");
+    expect(arch(rts).untouched).toEqual([]);
   });
 });

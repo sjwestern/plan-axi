@@ -217,7 +217,7 @@ function checkOnBranch(ctx: Ctx, slug: string, base: string, o: FinishOptions): 
   let adrs: FinishReport["adrs"] = [];
   let untouched: string[] = [];
   if (!already) {
-    const r = archiveChange(ctx, slug, { dryRun: true, commit: true, skipDocsCheck: o.skipDocsCheck });
+    const r = archiveChange(ctx, slug, { dryRun: true, commit: true, skipDocsCheck: o.skipDocsCheck, runtimes: o.runtimes });
     adrs = r.adrs;
     untouched = r.untouched;
   }
@@ -294,7 +294,7 @@ export function finishChange(ctx: Ctx, slug: string, o: FinishOptions): FinishRe
       }
       let r: ReturnType<typeof archiveChange>;
       try {
-        r = archiveChange(wt, slug, { dryRun: o.dryRun, commit: true, skipDocsCheck: o.skipDocsCheck });
+        r = archiveChange(wt, slug, { dryRun: o.dryRun, commit: true, skipDocsCheck: o.skipDocsCheck, runtimes: o.runtimes });
       } catch (e) {
         withAgentHint(e, slug);
       }

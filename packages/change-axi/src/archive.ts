@@ -11,6 +11,8 @@ import { findSectionOrUndefined, sectionText } from "docs-axi/lib/sections";
 import { archivedDir, changeDir, getDocsConfig, type Ctx } from "./change.js";
 import { checkChange } from "./check.js";
 import { commit, defaultBranch, firstCommitOf, git, isAncestor } from "./git.js";
+import { loadRepoRuntimes, type RepoRuntime } from "./repos.js";
+import { changeRepos, repoDefaultBranch, repoStatusRows } from "./start.js";
 import { listTasks, runTasks } from "./tasks.js";
 
 export interface DocsImpact {
@@ -57,6 +59,43 @@ export interface ArchiveOptions {
   dryRun: boolean;
   commit: boolean;
   skipDocsCheck: boolean;
+  /** Injected runtimes for the extra repos (tests); defaults to the configured ones. */
+  runtimes?: Map<string, RepoRuntime>;
+}
+
+interface DocRoot {
+  /** Directory holding the repo's docs: the slug worktree when one exists, else the repo checkout. */
+  root: string;
+  rt: RepoRuntime;
+  base: string;
+  where: string;
+}
+
+/** Locate the docs root of an extra repo named in a Docs impact `repo:path` prefix. */
+function resolveDocRoot(ctx: Ctx, repo: string, slug: string, runtimes: () => Map<string, RepoRuntime>): DocRoot {
+  const refs = changeRepos(ctx, slug);
+  const ref = refs.find((r) => r.name === repo);
+  let rts = new Map<string, RepoRuntime>();
+  try {
+    rts = runtimes();
+  } catch (e) {
+    if (ref) throw e;
+  }
+  const rt = rts.get(repo);
+  if (!ref || !rt) {
+    const known = [...new Set([...refs.map((r) => r.name), ...rts.keys()])];
+    throw new AxiError(`Docs impact names unknown repo "${repo}"`, "VALIDATION_ERROR", [
+      known.length > 0 ? `Known repos: ${known.join(", ")}` : "No repos are configured",
+      "Add it to the proposal Repos: header and [repos.<name>] in .plan-axi.toml",
+    ]);
+  }
+  const base = ref.base ?? repoDefaultBranch(rt);
+  const row = repoStatusRows(rt).find((r) => r.branch === slug);
+  if (row) {
+    const root = rt.toWsl(row.path);
+    return { root, rt, base, where: `${repo} worktree ${root}` };
+  }
+  return { root: rt.path, rt, base, where: `${repo} checkout ${rt.path}` };
 }
 
 export interface ArchiveReport {
@@ -121,10 +160,43 @@ export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): Archiv
   if (!planCommit) throw new AxiError("proposal.md is not committed", "VALIDATION_ERROR", ["Commit the plan first"]);
   const touched = new Set(git(ctx, ["diff", "--name-only", `${planCommit}..HEAD`]).split("\n").filter(Boolean));
   const untouched: string[] = [];
+  let rtsCache: Map<string, RepoRuntime> | undefined;
+  const runtimes = (): Map<string, RepoRuntime> => (rtsCache ??= o.runtimes ?? loadRepoRuntimes(ctx.root));
+  const roots = new Map<string, DocRoot>();
+  const touchedByRepo = new Map<string, Set<string> | null>();
+  for (const d of impact.docs) {
+    if (d.repo && d.prefixedAdr) {
+      throw new AxiError(`Docs impact lists ADR ${d.repo}:${d.path} but ADRs live in the plan repo`, "VALIDATION_ERROR", [`List it without the \`${d.repo}:\` prefix`]);
+    }
+    if (d.repo && !roots.has(d.repo)) roots.set(d.repo, resolveDocRoot(ctx, d.repo, slug, runtimes));
+  }
+  // existence first: every doc must be found before the untouched gate applies
   for (const d of impact.docs) {
     if (d.removal) continue;
-    if (!existsSync(join(ctx.root, d.path))) throw new AxiError(`Docs impact lists ${d.path} but it does not exist`, "VALIDATION_ERROR");
-    if (!d.adr && !touched.has(d.path)) untouched.push(d.path);
+    if (!d.repo) {
+      if (!existsSync(join(ctx.root, d.path))) throw new AxiError(`Docs impact lists ${d.path} but it does not exist`, "VALIDATION_ERROR");
+      continue;
+    }
+    const r = roots.get(d.repo) as DocRoot;
+    if (!existsSync(join(r.root, d.path))) {
+      throw new AxiError(`Docs impact lists ${d.repo}:${d.path} but it does not exist`, "VALIDATION_ERROR", [`Searched ${r.where}`]);
+    }
+  }
+  for (const d of impact.docs) {
+    if (d.removal) continue;
+    if (!d.repo) {
+      if (!d.adr && !touched.has(d.path)) untouched.push(d.path);
+      continue;
+    }
+    const r = roots.get(d.repo) as DocRoot;
+    if (!touchedByRepo.has(d.repo)) {
+      const branchOk = r.rt.git(["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`], { allowFail: true }) !== "";
+      const names = branchOk ? r.rt.git(["diff", "--name-only", `${r.base}...${slug}`], { allowFail: true }) : undefined;
+      // branch gone (merged and deleted): existence-only, not untouched
+      touchedByRepo.set(d.repo, names === undefined ? null : new Set(names.split("\n").filter(Boolean)));
+    }
+    const set = touchedByRepo.get(d.repo);
+    if (set && !set.has(d.path)) untouched.push(`${d.repo}:${d.path}`);
   }
   if (untouched.length > 0 && !o.skipDocsCheck) {
     throw new AxiError(`${untouched.length} doc(s) in Docs impact not changed since the plan commit`, "VALIDATION_ERROR", [
