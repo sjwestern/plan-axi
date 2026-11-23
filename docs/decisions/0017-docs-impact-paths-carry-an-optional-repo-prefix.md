@@ -1,7 +1,7 @@
 ---
 title: Docs impact paths carry an optional repo prefix
 summary: "Why Docs impact entries may be repo:path with repo-root-relative paths, checked per repo in the slug worktree"
-status: proposed
+status: accepted
 ---
 
 # Docs impact paths carry an optional repo prefix
