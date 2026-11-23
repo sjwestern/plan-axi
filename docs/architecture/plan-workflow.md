@@ -49,6 +49,7 @@ A change can edit repos besides the plan repo. See ADR-0014-changes-span-repos-w
 - Proposal header `Repos: name@base, name` lists the extra repos. Base lives in the plan because it varies per change; no `@base` means the repo default branch. The plan repo is implicit.
 - Step `Owns:` entries for another repo carry a `<repo>:` prefix; `check` errors when the prefix is not in `Repos:`.
 - `start` and `enter` lease one worktree per repo on branch `<slug>`, from its base; reruns reuse them. Bare `change-axi`, `status` and `done` show per-repo branch and clean/dirty state, and `done` reports OUTSIDE_OWNS per repo.
+- Docs impact entries may be `repo:path`, with the path relative to that repo's root (no prefix means the plan repo). Existence is checked in the slug worktree, else the base checkout. An entry counts as touched when it is in that repo's `base...slug` diff. Merged repos get an existence-only check. A prefixed ADR path is rejected. See ADR-0017-docs-impact-paths-carry-an-optional-repo-prefix.
 - A Windows repo under WSL runs Windows git, treehouse and pwsh through the repo runtime, never WSL git.
 - `finish` preflights every repo (clean worktree and checkout, branch exists, base is an ancestor), refuses to merge anything while one is blocked, ff-merges the extra repos, returns their leases, then archives and finishes the plan repo last. A rerun skips repos already merged; a failure lists merged and pending repos.
 

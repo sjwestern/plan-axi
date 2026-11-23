@@ -83,6 +83,8 @@ Repos: api@release/2.1, web          # proposal header; no @base = repo default 
 Owns: api:src/auth/, src/docs/       # <repo>: prefix for another repo; no prefix = plan repo
 ```
 
+Docs impact entries may carry a repo prefix, `repo:path` (path relative to that repo's root; no prefix means the plan repo). Each repo is checked on its own: existence in the slug worktree, else the base checkout, and touched in its `base...slug` diff. `--skip-docs-check` skips only the untouched list; a missing doc always errors. Prefixed ADR paths are rejected (ADR-0017-docs-impact-paths-carry-an-optional-repo-prefix).
+
 `change-axi finish <slug> --dry-run` prints a table (repo, base, ahead, behind, state, detail). State is `ready`, `merged`, `rebase-needed` (detail is the exact rebase command), `dirty`, `wrong-branch` or `unavailable`. The real finish refuses until every repo is ready, and a rerun skips repos already merged.
 
 `finish` also prints a `returned` table with one row per leased worktree (repo, path, slot, status): the plan repo first (`plan`), then each extra repo, with WSL or Windows paths as the repo sees them. Status is `returned`, `not returned` (also a warning), `planned` (dry run) or `none found`.
