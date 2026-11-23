@@ -1,13 +1,13 @@
 # Backlog
 
 ## In flight
+- [ ] fix-docs-impact-for-multi-repo-changes - Fix Docs impact checks for multi-repo changes (kind: change) (since 2026-11-23)
 ## Queued
 - [ ] add-run-wave - Run a wave of steps in herdr tabs (kind: change) (since 2026-10-19)
 - [ ] try-firstmate-supervising-plan-axi-runs-feed-ready - Try firstmate supervising plan-axi runs: feed ready steps (step file as brief) to firstmate tasks, mark done via change-axi; compare with add-run-wave before building run (kind: idea) (since 2026-11-10)
 - [ ] add-medium-tier - Add medium model tier between small and standard (kind: change) (since 2026-11-17)
 - [ ] show-backlog-state-in-change-status - Show backlog state and worktree in change-axi status, where and list (kind: change) (since 2026-11-18)
 - [ ] add-wait-and-enter-ready-block-until-a-step - Add wait and enter --ready: block until a step finishes or an agent goes idle, start all ready non-overlapping steps (capped); follows add-run-wave (kind: idea) (since 2026-11-19)
-- [ ] fix-docs-impact-for-multi-repo-changes - Fix Docs impact checks for multi-repo changes (kind: change) (since 2026-11-23)
 ## Done
 - [x] check-cross-repo-doc-links - Check repo-qualified doc links across repos (kind: change) (done 2026-11-19)
 - [x] resolve-adr-refs-across-repos - Resolve ADR refs against ADRs in configured repos (kind: change) (done 2026-11-17)
