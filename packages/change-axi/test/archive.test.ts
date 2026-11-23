@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main as docsMain } from "docs-axi/lib/cli";
 import { main } from "../src/cli.js";
+import { parseDocsImpact } from "../src/archive.js";
 
 let dir: string;
 const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
@@ -119,5 +120,30 @@ describe("archive", () => {
     expect(git("log", "-1", "--format=%(trailers:key=Change,valueonly)").trim()).toBe("demo-change");
     expect(tasks("show", "demo-change", "--file", "backlog.md")).toContain("state: done");
     expect((await run("archive", "demo-change")).out).toContain("already archived");
+  });
+});
+
+describe("parseDocsImpact repo prefix", () => {
+  const layout = { dir: "docs", sections: [], adr: "decisions" };
+  const parse = (body: string) => parseDocsImpact(`# P\n\n## Docs impact\n\n${body}\n`, layout).docs;
+
+  it("plain path has no repo", () => {
+    expect(parse("- `docs/x.md`")).toEqual([{ path: "docs/x.md", adr: false, removal: false }]);
+  });
+  it("splits a repo prefix", () => {
+    expect(parse("- `api:docs/x.md`")).toEqual([{ repo: "api", path: "docs/x.md", adr: false, prefixedAdr: false, removal: false }]);
+  });
+  it("does not treat a drive letter as a prefix", () => {
+    const d = parse("- `C:\\docs\\x.md`");
+    expect(d[0]?.repo).toBeUndefined();
+    expect(d[0]?.path).toBe("C:/docs/x.md");
+  });
+  it("flags a prefixed ADR path", () => {
+    const d = parse("- `api:docs/decisions/0001-x.md`");
+    expect(d[0]).toMatchObject({ repo: "api", adr: false, prefixedAdr: true });
+  });
+  it("dedupes on repo+path", () => {
+    const d = parse("- `docs/x.md`\n- `docs/x.md`\n- `api:docs/x.md`\n- `api:docs/x.md`");
+    expect(d.map((x) => x.repo)).toEqual([undefined, "api"]);
   });
 });

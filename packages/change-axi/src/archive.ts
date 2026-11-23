@@ -14,7 +14,11 @@ import { commit, defaultBranch, firstCommitOf, git, isAncestor } from "./git.js"
 import { listTasks, runTasks } from "./tasks.js";
 
 export interface DocsImpact {
+  /** Repo name from a `repo:path` prefix; absent for the plan repo. */
+  repo?: string;
   path: string;
+  /** True when a repo-prefixed path points at the ADR dir (ADRs live in the plan repo only). */
+  prefixedAdr?: boolean;
   adr: boolean;
   removal: boolean;
 }
@@ -29,11 +33,21 @@ export function parseDocsImpact(proposal: string, layout: Layout): { none: boole
   for (const line of text.split("\n")) {
     const removal = /\b(delete|remove|drop)\b/i.test(line);
     for (const m of line.matchAll(/`([^`\s]+\.md)`/g)) {
-      const path = (m[1] as string).replace(/^\.\//, "").replace(/\\/g, "/");
+      let raw = m[1] as string;
+      let repo: string | undefined;
+      // 2+ chars before the colon so Windows drive letters (C:\...) are not a prefix
+      const pm = /^([\w.-]{2,}):(.+)$/.exec(raw);
+      if (pm) {
+        repo = pm[1];
+        raw = pm[2] as string;
+      }
+      const path = raw.replace(/^\.\//, "").replace(/\\/g, "/");
       const adrPath = layout.adr
         ? new RegExp(`^${escapeRegex(layout.dir)}/${escapeRegex(layout.adr)}/\\d{4}-.+\\.md$`).test(path)
         : false;
-      if (!docs.some((x) => x.path === path)) docs.push({ path, adr: adrPath, removal });
+      if (docs.some((x) => x.path === path && x.repo === repo)) continue;
+      if (repo) docs.push({ repo, path, adr: false, prefixedAdr: adrPath, removal });
+      else docs.push({ path, adr: adrPath, removal });
     }
   }
   return { none, docs };
