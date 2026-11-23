@@ -2,9 +2,9 @@
 
 ## In flight
 ## Queued
-- [ ] 03-update-docs-for-repo-prefixed-docs-impac - Update docs for repo-prefixed Docs impact blocked-by: 02-check-docs-impact-per-repo-and-thread-ru (since 2026-11-23)
-  Spec: 03-update-docs-for-repo-prefixed-docs-impac.md
 ## Done
+- [x] 03-update-docs-for-repo-prefixed-docs-impac - Update docs for repo-prefixed Docs impact blocked-by: 02-check-docs-impact-per-repo-and-thread-ru (done 2026-11-23)
+  Spec: 03-update-docs-for-repo-prefixed-docs-impac.md
 - [x] 02-check-docs-impact-per-repo-and-thread-ru - Check Docs impact per repo and thread runtimes blocked-by: 01-parse-repo-prefixed-docs-impact-paths (done 2026-11-23)
   Spec: 02-check-docs-impact-per-repo-and-thread-ru.md
 - [x] 01-parse-repo-prefixed-docs-impact-paths - Parse repo-prefixed Docs impact paths (done 2026-11-23)
