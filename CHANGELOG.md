@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.7.0 - 2026-11-20
+
+### Features
+- **change-axi:** Docs impact entries may carry a repo prefix (`api:docs/x.md`, path relative to that repo root); `archive` and `finish` check them in the repo's slug worktree (else its base checkout) instead of the plan repo
+
+### Bug fixes
+- **change-axi:** `archive` and `finish` no longer fail with "Docs impact lists ... but it does not exist" for docs in other repos; touched is checked per repo with `<base>...<slug>`, and `--skip-docs-check` skips only the untouched list
+
 ## 0.6.0 - 2026-11-19
 
 ### Features
