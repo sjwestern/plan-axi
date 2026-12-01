@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.1 - 2026-12-01
+
+### Refactor
+- **skills:** Split `plan-apply` into progressive-disclosure `references/` (`launch.md`, `multi-repo.md`, `plan-changes.md`), keeping Execute inline in `SKILL.md`
+
 ## 0.7.0 - 2026-11-20
 
 ### Features
