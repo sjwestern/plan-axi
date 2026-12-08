@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { adrInfos, type AdrInfo } from "./adrrefs.js";
+import { type AdrInfo, adrInfos } from "./adrrefs.js";
 import { loadConfig, loadRawConfig, parseToml, type Value } from "./config.js";
 import { loadDocs } from "./model.js";
 
@@ -63,28 +63,42 @@ export function repoConfigs(raw: Record<string, Value>): RepoConfig[] {
 }
 
 /** `[workspace] root` from a repo's config, expanded (`~/`) and resolved against `repoRoot`. */
-export function readWorkspaceRoot(repoRoot: string, host: HostEnv = defaultHost()): string | undefined {
+export function readWorkspaceRoot(
+  repoRoot: string,
+  host: HostEnv = defaultHost(),
+): string | undefined {
   const raw = loadRawConfig(repoRoot)["workspace.root"];
   if (typeof raw !== "string" || raw.trim() === "") return undefined;
   return resolve(repoRoot, expandHome(raw.trim(), host.home));
 }
 
-function readWorkspaceRepoConfigs(root: string, host: HostEnv): { configs: RepoConfig[]; workspaceUnavailable?: string } {
+function readWorkspaceRepoConfigs(
+  root: string,
+  host: HostEnv,
+): { configs: RepoConfig[]; workspaceUnavailable?: string } {
   const wsRoot = readWorkspaceRoot(root, host);
   if (wsRoot === undefined || resolve(wsRoot) === resolve(root)) {
     return { configs: repoConfigs(loadRawConfig(root)) };
   }
   if (!existsSync(wsRoot)) {
-    return { configs: repoConfigs(loadRawConfig(root)), workspaceUnavailable: wsRoot };
+    return {
+      configs: repoConfigs(loadRawConfig(root)),
+      workspaceUnavailable: wsRoot,
+    };
   }
   let wsConfigs: RepoConfig[];
   try {
     wsConfigs = repoConfigs(loadRawConfig(wsRoot));
   } catch {
-    return { configs: repoConfigs(loadRawConfig(root)), workspaceUnavailable: wsRoot };
+    return {
+      configs: repoConfigs(loadRawConfig(root)),
+      workspaceUnavailable: wsRoot,
+    };
   }
   const localFile = join(root, ".plan-axi.toml");
-  const localConfigs = existsSync(localFile) ? repoConfigs(parseToml(readFileSync(localFile, "utf8"), localFile)) : [];
+  const localConfigs = existsSync(localFile)
+    ? repoConfigs(parseToml(readFileSync(localFile, "utf8"), localFile))
+    : [];
   const merged = new Map<string, RepoConfig>();
   for (const c of wsConfigs) merged.set(c.name, c);
   for (const c of localConfigs) merged.set(c.name, c);
@@ -92,7 +106,10 @@ function readWorkspaceRepoConfigs(root: string, host: HostEnv): { configs: RepoC
 }
 
 /** Merged user+workspace+repo `[repos.*]` config (local overrides workspace on name collision). */
-export function readRepoConfigs(root: string, host: HostEnv = defaultHost()): RepoConfig[] {
+export function readRepoConfigs(
+  root: string,
+  host: HostEnv = defaultHost(),
+): RepoConfig[] {
   return readWorkspaceRepoConfigs(root, host).configs;
 }
 

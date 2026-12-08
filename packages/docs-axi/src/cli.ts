@@ -121,9 +121,7 @@ function withoutRepoFlags(args: string[]): string[] {
 
 /** Read-only use of another repo's docs: these commands (and `adr list|search`) only. */
 function readsAcrossRepos(name: string, args: string[]): boolean {
-  if (
-    ["list", "search", "show", "sections", "check"].includes(name)
-  )
+  if (["list", "search", "show", "sections", "check"].includes(name))
     return true;
   if (name === "config") {
     return !args.some((arg) =>
@@ -232,10 +230,20 @@ export async function main(options: MainOptions = {}): Promise<void> {
     if (flag !== undefined) {
       const docsDir = isAbsolute(flag) ? flag : resolve(cwd, flag);
       const candidateRoot = findRepoRoot(docsDir);
-      const targetRoot = existsSync(resolve(candidateRoot, ".git")) ? candidateRoot : root;
+      const targetRoot = existsSync(resolve(candidateRoot, ".git"))
+        ? candidateRoot
+        : root;
       const config = loadConfig(targetRoot);
-      const sourcesRoot = root !== targetRoot && readRepoConfigs(root).length > 0 ? root : undefined;
-      return { root: targetRoot, docsDir, config, ...(sourcesRoot ? { sourcesRoot } : {}) };
+      const sourcesRoot =
+        root !== targetRoot && readRepoConfigs(root).length > 0
+          ? root
+          : undefined;
+      return {
+        root: targetRoot,
+        docsDir,
+        config,
+        ...(sourcesRoot ? { sourcesRoot } : {}),
+      };
     }
     const config = loadConfig(root);
     return { root, docsDir: resolve(root, config.layout.dir), config };

@@ -69,8 +69,12 @@ describe("checkFile", () => {
 
   it("validates workspace.root as a non-empty string", () => {
     expect(file('[workspace]\nroot = ".."\n')).toEqual([]);
-    expect(msgs('[workspace]\nroot = ""\n')[0]).toMatch(/workspace.root must be a non-empty string/);
-    expect(msgs('[workspace]\nroot = true\n')[0]).toMatch(/workspace.root must be a non-empty string/);
+    expect(msgs('[workspace]\nroot = ""\n')[0]).toMatch(
+      /workspace.root must be a non-empty string/,
+    );
+    expect(msgs("[workspace]\nroot = true\n")[0]).toMatch(
+      /workspace.root must be a non-empty string/,
+    );
   });
 
   it("warns on unknown keys with a did-you-mean", () => {

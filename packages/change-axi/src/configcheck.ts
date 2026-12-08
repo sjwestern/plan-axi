@@ -176,7 +176,8 @@ function checkValue(
       );
     return nonEmpty(v) ? [] : err(`tier "${last}" must map to a profile name`);
   }
-  if (key === "workspace.root") return nonEmpty(v) ? [] : err("workspace.root must be a non-empty string");
+  if (key === "workspace.root")
+    return nonEmpty(v) ? [] : err("workspace.root must be a non-empty string");
   if (key === "propose.default_tier") {
     return isStr(v) && (TIERS as readonly string[]).includes(v.trim())
       ? []
