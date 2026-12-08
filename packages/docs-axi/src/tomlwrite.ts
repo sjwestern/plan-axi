@@ -15,7 +15,12 @@ function commentIndex(line: string): number {
   return -1;
 }
 
-export function upsertKey(lines: string[], table: string, key: string, value: string): void {
+export function upsertKey(
+  lines: string[],
+  table: string,
+  key: string,
+  value: string,
+): void {
   const header = `[${table}]`;
   let start = -1;
   let end = lines.length;
@@ -31,7 +36,9 @@ export function upsertKey(lines: string[], table: string, key: string, value: st
       break;
     }
   }
-  const assignment = new RegExp(`^(\\s*)${key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s*=`);
+  const assignment = new RegExp(
+    `^(\\s*)${key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s*=`,
+  );
   if (start >= 0) {
     for (let i = start + 1; i < end; i++) {
       const line = lines[i]!;
@@ -45,11 +52,15 @@ export function upsertKey(lines: string[], table: string, key: string, value: st
     lines.splice(end, 0, `${key} = ${value}`);
     return;
   }
-  if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "") lines.push("");
+  if (lines.length > 0 && lines[lines.length - 1]!.trim() !== "")
+    lines.push("");
   lines.push(header, `${key} = ${value}`);
 }
 
-function tableBounds(lines: string[], table: string): { start: number; end: number } | undefined {
+function tableBounds(
+  lines: string[],
+  table: string,
+): { start: number; end: number } | undefined {
   const header = `[${table}]`;
   const start = lines.findIndex((line) => line.trim() === header);
   if (start < 0) return undefined;
@@ -63,10 +74,16 @@ function tableBounds(lines: string[], table: string): { start: number; end: numb
   return { start, end };
 }
 
-export function removeKey(lines: string[], table: string, key: string): boolean {
+export function removeKey(
+  lines: string[],
+  table: string,
+  key: string,
+): boolean {
   const bounds = tableBounds(lines, table);
   if (!bounds) return false;
-  const assignment = new RegExp(`^\\s*${key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s*=`);
+  const assignment = new RegExp(
+    `^\\s*${key.replace(/[.*+?^${}()|[\\]\\]/g, "\\$&")}\\s*=`,
+  );
   for (let i = bounds.start + 1; i < bounds.end; i++) {
     if (assignment.test(lines[i]!)) {
       lines.splice(i, 1);

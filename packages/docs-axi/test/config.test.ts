@@ -1,13 +1,28 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { docsConfigProblems, loadConfig, loadRawConfig, matchesAny, parseToml } from "../src/config.js";
+import {
+  docsConfigProblems,
+  loadConfig,
+  loadRawConfig,
+  matchesAny,
+  parseToml,
+} from "../src/config.js";
 import { tempRepo } from "./helpers.js";
 
 describe("toml subset", () => {
   it("parses tables, arrays, comments, multi-line arrays", () => {
-    const kv = parseToml('# c\n[docs]\nignore = ["a/", "b" ] # x\n[docs.map]\ndomain = [\n  "x.md",\n  "y/",\n]\n', "t");
+    const kv = parseToml(
+      '# c\n[docs]\nignore = ["a/", "b" ] # x\n[docs.map]\ndomain = [\n  "x.md",\n  "y/",\n]\n',
+      "t",
+    );
     expect(kv["docs.ignore"]).toEqual(["a/", "b"]);
     expect(kv["docs.map.domain"]).toEqual(["x.md", "y/"]);
   });
@@ -36,7 +51,10 @@ describe("config", () => {
   });
 
   it("docs outside the layout are indexed in place under Other, no warnings", async () => {
-    writeFileSync(join(repo.dir, "docs/legacy.md"), "# Legacy thing\n\nWhat it does. More.\n");
+    writeFileSync(
+      join(repo.dir, "docs/legacy.md"),
+      "# Legacy thing\n\nWhat it does. More.\n",
+    );
     await repo.run("index");
     const r = await repo.run("check");
     expect(r.code).toBe(0);
@@ -48,7 +66,10 @@ describe("config", () => {
   });
 
   it("reports dead links in Other docs as warnings (exit 0)", async () => {
-    writeFileSync(join(repo.dir, "docs/legacy.md"), "# L\n\nSee [gone](./gone.md).\n");
+    writeFileSync(
+      join(repo.dir, "docs/legacy.md"),
+      "# L\n\nSee [gone](./gone.md).\n",
+    );
     await repo.run("index");
     const r = await repo.run("check");
     expect(r.code).toBe(0);
@@ -57,14 +78,22 @@ describe("config", () => {
   });
 
   it("repo ignore + user ignore + map", async () => {
-    writeFileSync(join(repo.dir, ".plan-axi.toml"), '[docs]\nignore = ["todo/"]\n[docs.map]\ndomain = ["legacy.md"]\n');
+    writeFileSync(
+      join(repo.dir, ".plan-axi.toml"),
+      '[docs]\nignore = ["todo/"]\n[docs.map]\ndomain = ["legacy.md"]\n',
+    );
     mkdirSync(join(repo.dir, "xdg/plan-axi"), { recursive: true });
-    writeFileSync(join(repo.dir, "xdg/plan-axi/config.toml"), '[docs]\nignore = ["stray.md"]\n');
+    writeFileSync(
+      join(repo.dir, "xdg/plan-axi/config.toml"),
+      '[docs]\nignore = ["stray.md"]\n',
+    );
     await repo.run("index");
     const r = await repo.run("check");
     expect(r.code).toBe(0);
     expect(r.out).toContain("NO_FRONTMATTER");
-    expect(readFileSync(join(repo.dir, "docs/README.md"), "utf8")).not.toContain("todo/a.md");
+    expect(
+      readFileSync(join(repo.dir, "docs/README.md"), "utf8"),
+    ).not.toContain("todo/a.md");
     expect(r.out).toContain("config: user+repo");
     const l = await repo.run("list", "domain");
     expect(l.out).toContain("legacy.md");
@@ -85,9 +114,15 @@ describe("raw config", () => {
     process.env["XDG_CONFIG_HOME"] = xdg;
     try {
       mkdirSync(join(xdg, "plan-axi"), { recursive: true });
-      writeFileSync(join(xdg, "plan-axi/config.toml"), '[apply]\nagent = "user {prompt}"\n[docs]\nignore = ["a/"]\n');
+      writeFileSync(
+        join(xdg, "plan-axi/config.toml"),
+        '[apply]\nagent = "user {prompt}"\n[docs]\nignore = ["a/"]\n',
+      );
       expect(loadRawConfig(repo.dir)["apply.agent"]).toBe("user {prompt}");
-      writeFileSync(join(repo.dir, ".plan-axi.toml"), '[apply]\nagent = "repo {prompt}"\n[docs]\nignore = ["b/"]\n');
+      writeFileSync(
+        join(repo.dir, ".plan-axi.toml"),
+        '[apply]\nagent = "repo {prompt}"\n[docs]\nignore = ["b/"]\n',
+      );
       const cfg = loadRawConfig(repo.dir);
       expect(cfg["apply.agent"]).toBe("repo {prompt}");
       expect(cfg["docs.ignore"]).toEqual(["a/", "b/"]);
@@ -119,22 +154,45 @@ describe("docsConfigProblems", () => {
 
   it("is empty for a valid or absent config", () => {
     expect(docsConfigProblems(dir)).toEqual([]);
-    repo('[docs]\ndir = "d"\nsections = ["a", "decisions"]\nadr = "decisions"\n[docs.section.a]\nguide = "g"\n');
+    repo(
+      '[docs]\ndir = "d"\nsections = ["a", "decisions"]\nadr = "decisions"\n[docs.section.a]\nguide = "g"\n',
+    );
     expect(docsConfigProblems(dir)).toEqual([]);
   });
   it("docs.dir", () => {
     repo('[docs]\ndir = ""\n');
-    expect(docsConfigProblems(dir)).toEqual([{ file: repoFile(), key: "docs.dir", message: "docs.dir must be a non-empty string" }]);
+    expect(docsConfigProblems(dir)).toEqual([
+      {
+        file: repoFile(),
+        key: "docs.dir",
+        message: "docs.dir must be a non-empty string",
+      },
+    ]);
   });
   it("docs.sections shape, slug, reserved, duplicate", () => {
     repo("[docs]\nsections = []\n");
-    expect(msgs()).toEqual(["docs.sections must be a non-empty array of names"]);
-    repo('[docs]\nsections = ["Bad", "other", "x", "x"]\n[docs.section.Bad]\nguide = "g"\n[docs.section.x]\nguide = "g"\n');
-    expect(msgs()).toEqual(expect.arrayContaining(['docs.sections: "Bad" is not a lowercase slug', 'docs.sections: "other" is reserved', 'docs.sections: duplicate section "x"']));
+    expect(msgs()).toEqual([
+      "docs.sections must be a non-empty array of names",
+    ]);
+    repo(
+      '[docs]\nsections = ["Bad", "other", "x", "x"]\n[docs.section.Bad]\nguide = "g"\n[docs.section.x]\nguide = "g"\n',
+    );
+    expect(msgs()).toEqual(
+      expect.arrayContaining([
+        'docs.sections: "Bad" is not a lowercase slug',
+        'docs.sections: "other" is reserved',
+        'docs.sections: duplicate section "x"',
+      ]),
+    );
   });
   it("docs.section.<n>.guide key shape, type and membership", () => {
-    repo('[docs]\nsections = ["a"]\n[docs.section.a]\nguide = "g"\nbogus = "x"\n[docs.section.zz]\nguide = "g"\n');
-    expect(msgs()).toEqual(['unknown key docs.section.a.bogus (expected docs.section.<name>.guide)', 'docs.section.zz.guide: "zz" is not in docs.sections']);
+    repo(
+      '[docs]\nsections = ["a"]\n[docs.section.a]\nguide = "g"\nbogus = "x"\n[docs.section.zz]\nguide = "g"\n',
+    );
+    expect(msgs()).toEqual([
+      "unknown key docs.section.a.bogus (expected docs.section.<name>.guide)",
+      'docs.section.zz.guide: "zz" is not in docs.sections',
+    ]);
     repo('[docs]\nsections = ["a"]\n[docs.section.a]\nguide = true\n');
     expect(msgs()).toContain("docs.section.a.guide must be a string");
   });
@@ -146,13 +204,23 @@ describe("docsConfigProblems", () => {
   });
   it("section without a guide", () => {
     repo('[docs]\nsections = ["custom"]\n');
-    expect(msgs()).toEqual(['section "custom" needs a guide: set docs.section.custom.guide']);
+    expect(msgs()).toEqual([
+      'section "custom" needs a guide: set docs.section.custom.guide',
+    ]);
   });
   it("docs.ignore and docs.map.* must be arrays", () => {
     repo('[docs]\nignore = "x"\n[docs.map]\ndomain = "y"\n');
     expect(docsConfigProblems(dir)).toEqual([
-      { file: repoFile(), key: "docs.ignore", message: "docs.ignore must be an array" },
-      { file: repoFile(), key: "docs.map.domain", message: "docs.map.domain must be an array" },
+      {
+        file: repoFile(),
+        key: "docs.ignore",
+        message: "docs.ignore must be an array",
+      },
+      {
+        file: repoFile(),
+        key: "docs.map.domain",
+        message: "docs.map.domain must be an array",
+      },
     ]);
   });
   it("collects several problems at once", () => {
@@ -161,19 +229,35 @@ describe("docsConfigProblems", () => {
   });
   it("names the user vs repo file", () => {
     user('[docs]\ndir = ""\n');
-    repo('[docs]\nadr = true\n');
+    repo("[docs]\nadr = true\n");
     expect(docsConfigProblems(dir)).toEqual([
-      { file: userFile(), key: "docs.dir", message: "docs.dir must be a non-empty string" },
-      { file: repoFile(), key: "docs.adr", message: "docs.adr must be a section name or false" },
+      {
+        file: userFile(),
+        key: "docs.dir",
+        message: "docs.dir must be a non-empty string",
+      },
+      {
+        file: repoFile(),
+        key: "docs.adr",
+        message: "docs.adr must be a section name or false",
+      },
     ]);
   });
   it("reports a user-file problem even when the repo overrides the key", () => {
     user('[docs]\ndir = ""\n');
     repo('[docs]\ndir = "ok"\n');
-    expect(docsConfigProblems(dir)).toEqual([{ file: userFile(), key: "docs.dir", message: "docs.dir must be a non-empty string" }]);
+    expect(docsConfigProblems(dir)).toEqual([
+      {
+        file: userFile(),
+        key: "docs.dir",
+        message: "docs.dir must be a non-empty string",
+      },
+    ]);
   });
   it("cross-file: repo adr may name a user-file section", () => {
-    user('[docs]\nsections = ["a", "b"]\n[docs.section.a]\nguide = "g"\n[docs.section.b]\nguide = "g"\n');
+    user(
+      '[docs]\nsections = ["a", "b"]\n[docs.section.a]\nguide = "g"\n[docs.section.b]\nguide = "g"\n',
+    );
     repo('[docs]\nadr = "b"\n');
     expect(docsConfigProblems(dir)).toEqual([]);
   });
@@ -185,6 +269,8 @@ describe("docsConfigProblems", () => {
   });
   it("loadConfig still throws the first error", () => {
     repo('[docs]\ndir = ""\nadr = true\n');
-    expect(() => loadConfig(dir)).toThrow(/docs.dir must be a non-empty string/);
+    expect(() => loadConfig(dir)).toThrow(
+      /docs.dir must be a non-empty string/,
+    );
   });
 });

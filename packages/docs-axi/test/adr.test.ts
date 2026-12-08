@@ -5,9 +5,31 @@ let repo: ReturnType<typeof tempRepo>;
 beforeEach(async () => {
   repo = tempRepo();
   await repo.run("init");
-  await repo.run("new", "domain", "Cache notes", "--summary", "Cache in domain terms");
-  await repo.run("adr", "add", "Use Redis cache", "--summary", "Cache with redis", "--decision", "We use Redis. " + "x".repeat(600));
-  await repo.run("adr", "add", "Use Postgres queue", "--summary", "Queue in postgres", "--status", "accepted");
+  await repo.run(
+    "new",
+    "domain",
+    "Cache notes",
+    "--summary",
+    "Cache in domain terms",
+  );
+  await repo.run(
+    "adr",
+    "add",
+    "Use Redis cache",
+    "--summary",
+    "Cache with redis",
+    "--decision",
+    "We use Redis. " + "x".repeat(600),
+  );
+  await repo.run(
+    "adr",
+    "add",
+    "Use Postgres queue",
+    "--summary",
+    "Queue in postgres",
+    "--status",
+    "accepted",
+  );
 });
 afterEach(() => repo.cleanup());
 
@@ -29,7 +51,9 @@ describe("adr subcommands", () => {
     const acc = await repo.run("adr", "list", "--status", "accepted");
     expect(acc.out).toContain("Postgres");
     expect(acc.out).not.toContain("Redis");
-    expect((await repo.run("adr", "list", "--status", "bogus")).code).not.toBe(0);
+    expect((await repo.run("adr", "list", "--status", "bogus")).code).not.toBe(
+      0,
+    );
   });
 
   it("list --status with no match gives context", async () => {
@@ -50,7 +74,9 @@ describe("adr subcommands", () => {
     expect(r.out).toContain("Use Redis cache");
     expect(r.out).not.toContain("Cache notes");
     expect(r.out).toContain("1/1");
-    expect((await repo.run("adr", "search", "cache", "queue", "--all")).out).toContain("0 ADR matches");
+    expect(
+      (await repo.run("adr", "search", "cache", "queue", "--all")).out,
+    ).toContain("0 ADR matches");
   });
 
   it("add creates a numbered ADR", async () => {

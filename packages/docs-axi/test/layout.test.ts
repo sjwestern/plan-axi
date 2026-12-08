@@ -2,12 +2,13 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
-import { isAdrSection, sectionOf, type Ctx } from "../src/model.js";
+import { type Ctx, isAdrSection, sectionOf } from "../src/model.js";
 import { tempRepo } from "./helpers.js";
 
 describe("layout config", () => {
   let repo: ReturnType<typeof tempRepo>;
-  const repoCfg = (t: string) => writeFileSync(join(repo.dir, ".plan-axi.toml"), t);
+  const repoCfg = (t: string) =>
+    writeFileSync(join(repo.dir, ".plan-axi.toml"), t);
   beforeEach(() => {
     repo = tempRepo();
     process.env["XDG_CONFIG_HOME"] = join(repo.dir, "xdg");
@@ -45,7 +46,7 @@ describe("layout config", () => {
   });
 
   it("adr = false and adr defaults off when decisions is not a section", () => {
-    repoCfg('[docs]\nadr = false\n');
+    repoCfg("[docs]\nadr = false\n");
     expect(loadConfig(repo.dir).layout.adr).toBeUndefined();
     repoCfg('[docs]\nsections = ["a"]\n[docs.section.a]\nguide = "g"\n');
     const l = loadConfig(repo.dir).layout;
@@ -59,7 +60,10 @@ describe("layout config", () => {
     ['sections = ["other"]', /"other" is reserved/],
     ['sections = ["Bad Name"]', /not a lowercase slug/],
     ['adr = "nope"', /docs.adr: "nope" is not in docs.sections/],
-    ['sections = ["domain"]\nadr = "decisions"', /docs.adr: "decisions" is not in docs.sections/],
+    [
+      'sections = ["domain"]\nadr = "decisions"',
+      /docs.adr: "decisions" is not in docs.sections/,
+    ],
   ])("rejects %s", (body, re) => {
     repoCfg(`[docs]\n${body}\n`);
     expect(() => loadConfig(repo.dir)).toThrow(re);
@@ -84,9 +88,19 @@ describe("layout config", () => {
       '[docs]\nsections = ["guides"]\n[docs.section.guides]\nguide = "g"\n[docs.map]\nguides = ["old/"]\n',
     );
     const config = loadConfig(repo.dir);
-    const ctx: Ctx = { root: repo.dir, docsDir: join(repo.dir, "docs"), config };
-    expect(sectionOf(ctx, "guides/a.md")).toEqual({ section: "guides", mapped: false });
-    expect(sectionOf(ctx, "old/a.md")).toEqual({ section: "guides", mapped: true });
+    const ctx: Ctx = {
+      root: repo.dir,
+      docsDir: join(repo.dir, "docs"),
+      config,
+    };
+    expect(sectionOf(ctx, "guides/a.md")).toEqual({
+      section: "guides",
+      mapped: false,
+    });
+    expect(sectionOf(ctx, "old/a.md")).toEqual({
+      section: "guides",
+      mapped: true,
+    });
     expect(sectionOf(ctx, "domain/a.md").section).toBe("other");
   });
 });

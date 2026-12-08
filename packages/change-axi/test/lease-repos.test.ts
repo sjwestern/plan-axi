@@ -2,16 +2,21 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { AxiError } from "axi-sdk-js";
-import { leaseRepos, leaseRepoWorktree } from "../src/start.js";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RepoRuntime } from "../src/repos.js";
+import { leaseRepos, leaseRepoWorktree } from "../src/start.js";
 
 let tmp: string;
-const sh = (cwd: string, ...a: string[]): string => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
+const sh = (cwd: string, ...a: string[]): string =>
+  execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 
 /** Runtime backed by a real git repo with a fake treehouse that emulates status/get with git worktrees. */
-function fakeRuntime(name: string, path: string, opts: { failGet?: boolean } = {}): { rt: RepoRuntime; gets: string[][] } {
+function fakeRuntime(
+  name: string,
+  path: string,
+  opts: { failGet?: boolean } = {},
+): { rt: RepoRuntime; gets: string[][] } {
   const gets: string[][] = [];
   const slots: { name: string; path: string; branch?: string }[] = [];
   const rt: RepoRuntime = {
@@ -23,18 +28,32 @@ function fakeRuntime(name: string, path: string, opts: { failGet?: boolean } = {
     toWsl: (p) => p,
     git: (args, o = {}) => {
       try {
-        return execFileSync("git", args, { cwd: path, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+        return execFileSync("git", args, {
+          cwd: path,
+          encoding: "utf8",
+          stdio: ["ignore", "pipe", "pipe"],
+        }).trim();
       } catch (e) {
         if (o.allowFail) return "";
         throw new AxiError(`git failed: ${(e as Error).message}`, "GIT_ERROR");
       }
     },
     treehouse: (args) => {
-      if (args[0] === "status") return JSON.stringify(slots.map((s) => ({ name: s.name, path: s.path, ...(s.branch ? { branch: s.branch } : {}) })));
+      if (args[0] === "status")
+        return JSON.stringify(
+          slots.map((s) => ({
+            name: s.name,
+            path: s.path,
+            ...(s.branch ? { branch: s.branch } : {}),
+          })),
+        );
       gets.push(args);
-      if (opts.failGet) throw new AxiError("treehouse get failed: boom", "TREEHOUSE_ERROR");
+      if (opts.failGet)
+        throw new AxiError("treehouse get failed: boom", "TREEHOUSE_ERROR");
       const branch = args[args.indexOf("-b") + 1] as string;
-      const base = args.includes("--base") ? (args[args.indexOf("--base") + 1] as string) : "HEAD";
+      const base = args.includes("--base")
+        ? (args[args.indexOf("--base") + 1] as string)
+        : "HEAD";
       const wt = join(tmp, `${name}-wt-${slots.length + 1}`);
       sh(path, "worktree", "add", "-q", "-b", branch, wt, base);
       slots.push({ name: String(slots.length + 1), path: wt, branch });
@@ -66,7 +85,12 @@ describe("leaseRepoWorktree", () => {
   it("leases on the slug branch from the default branch, then reuses", () => {
     const { rt, gets } = fakeRuntime("api", mkRepo("api"));
     const a = leaseRepoWorktree(rt, "chg");
-    expect(a).toMatchObject({ repo: "api", branch: "chg", base: "main", reused: false });
+    expect(a).toMatchObject({
+      repo: "api",
+      branch: "chg",
+      base: "main",
+      reused: false,
+    });
     expect(sh(a.path, "branch", "--show-current")).toBe("chg");
     expect(gets[0]).not.toContain("--base");
     const b = leaseRepoWorktree(rt, "chg");
@@ -108,7 +132,9 @@ describe("leaseRepos", () => {
       ["web", "main", false],
     ]);
     const again = leaseRepos(ctx as never, slug, rts);
-    expect(again.map((w) => [w.path, w.reused])).toEqual(first.map((w) => [w.path, true]));
+    expect(again.map((w) => [w.path, w.reused])).toEqual(
+      first.map((w) => [w.path, true]),
+    );
   });
 
   it("reports leases that succeeded when a later one fails", () => {
@@ -130,6 +156,8 @@ describe("leaseRepos", () => {
 
   it("rejects an unconfigured repo before leasing", () => {
     const { ctx, slug } = plan("Repos: ghost");
-    expect(() => leaseRepos(ctx as never, slug, new Map())).toThrow(/unconfigured/);
+    expect(() => leaseRepos(ctx as never, slug, new Map())).toThrow(
+      /unconfigured/,
+    );
   });
 });

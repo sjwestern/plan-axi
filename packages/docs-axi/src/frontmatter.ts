@@ -132,9 +132,10 @@ export function setFrontmatter(
   }
   const body = parsed.hasFrontmatter ? parsed.body : normalizeEol(rawText);
   const block = lines.length > 0 ? `${lines.join("\n")}\n` : "";
-  const out = parsed.hasFrontmatter || lines.length > 0
-    ? `---\n${block}---\n${body}`
-    : body;
+  const out =
+    parsed.hasFrontmatter || lines.length > 0
+      ? `---\n${block}---\n${body}`
+      : body;
   return applyEol(out, eol);
 }
 

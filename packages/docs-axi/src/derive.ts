@@ -32,7 +32,7 @@ export function deriveTitleSummary(
     if ((lines[i] as string).trim() !== "") break;
   }
   if (title === undefined) i = 0;
-  let para: string[] = [];
+  const para: string[] = [];
   let fence = false;
   for (; i < lines.length; i++) {
     const l = (lines[i] as string).trim();
@@ -64,8 +64,8 @@ export function deriveTitleSummary(
   return { title: t, summary, needsSummary };
 }
 
-
-const LEADIN_RE = /^(status|note|notes|authority|purpose|scope|source|reference only)\s*[:(-]/i;
+const LEADIN_RE =
+  /^(status|note|notes|authority|purpose|scope|source|reference only)\s*[:(-]/i;
 
 function prefixKey(summary: string): string | undefined {
   const i = summary.indexOf(":");
@@ -77,23 +77,39 @@ function prefixKey(summary: string): string | undefined {
  * a status/note lead-in, or the same prefix shared by 3+ docs ("Specification for X: <title>").
  * Returns reason per index of `items`.
  */
-export function weakSummaries(items: { title: string; summary: string; placeholder?: boolean }[]): Map<number, string> {
+export function weakSummaries(
+  items: { title: string; summary: string; placeholder?: boolean }[],
+): Map<number, string> {
   const out = new Map<number, string>();
   const prefixCount = new Map<string, number>();
   const exactCount = new Map<string, number>();
-  const norm = (x: string): string => x.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const norm = (x: string): string =>
+    x
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
   for (const it of items) {
-    exactCount.set(norm(it.summary), (exactCount.get(norm(it.summary)) ?? 0) + 1);
+    exactCount.set(
+      norm(it.summary),
+      (exactCount.get(norm(it.summary)) ?? 0) + 1,
+    );
     const k = prefixKey(it.summary);
     if (k) prefixCount.set(k, (prefixCount.get(k) ?? 0) + 1);
   }
   items.forEach((it, i) => {
-    if (it.placeholder || norm(it.summary) === norm(it.title)) out.set(i, "same as title");
-    else if (LEADIN_RE.test(it.summary)) out.set(i, "status/note lead-in, not a description");
+    if (it.placeholder || norm(it.summary) === norm(it.title))
+      out.set(i, "same as title");
+    else if (LEADIN_RE.test(it.summary))
+      out.set(i, "status/note lead-in, not a description");
     else {
       const k = prefixKey(it.summary);
-      if (k && (prefixCount.get(k) ?? 0) >= 3) out.set(i, `prefix "${it.summary.slice(0, (k as string).length)}" repeated across docs`);
-      else if ((exactCount.get(norm(it.summary)) ?? 0) >= 2) out.set(i, "identical summary on several docs");
+      if (k && (prefixCount.get(k) ?? 0) >= 3)
+        out.set(
+          i,
+          `prefix "${it.summary.slice(0, (k as string).length)}" repeated across docs`,
+        );
+      else if ((exactCount.get(norm(it.summary)) ?? 0) >= 2)
+        out.set(i, "identical summary on several docs");
     }
   });
   return out;

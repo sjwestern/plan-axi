@@ -15,7 +15,7 @@ describe("config", () => {
   it("shows the default layout when no config exists", async () => {
     const result = await repo.run("config");
     expect(result.code).toBe(0);
-    expect(result.out).toContain('docs_dir: docs');
+    expect(result.out).toContain("docs_dir: docs");
     expect(result.out).toContain("domain");
     expect(result.out).toContain("sources: default");
     expect(existsSync(configPath())).toBe(false);
@@ -46,13 +46,27 @@ describe("config", () => {
     expect(written).toContain("# retain ignore");
     expect(written).toContain('ignore = ["generated/"]');
     await repo.run("init");
-    const created = await repo.run("new", "guides", "Getting started", "--summary", "Product guide");
+    const created = await repo.run(
+      "new",
+      "guides",
+      "Getting started",
+      "--summary",
+      "Product guide",
+    );
     expect(created.code).toBe(0);
-    expect(existsSync(join(repo.dir, "docs/guides/getting-started.md"))).toBe(true);
+    expect(existsSync(join(repo.dir, "docs/guides/getting-started.md"))).toBe(
+      true,
+    );
   });
 
   it("refuses invalid layouts without writing", async () => {
-    const result = await repo.run("config", "--sections", "guides,rfcs", "--adr", "missing");
+    const result = await repo.run(
+      "config",
+      "--sections",
+      "guides,rfcs",
+      "--adr",
+      "missing",
+    );
     expect(result.code).toBe(2);
     expect(existsSync(configPath())).toBe(false);
   });

@@ -1,5 +1,11 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -9,11 +15,23 @@ import { listEnterable } from "../src/enter-list.js";
 let dir: string;
 let bin: string;
 let oldPath: string | undefined;
-const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const git = (...a: string[]): string =>
+  execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
@@ -52,7 +70,12 @@ describe("enter --list", () => {
     fakeTreehouse(`1     leased       ${dir}  [alpha]\n`);
     const rows = listEnterable({ root: dir });
     expect(rows).toEqual([
-      { slug: "alpha", worktree: dir, branch_state: "leased", in_flight: "01-do-it" },
+      {
+        slug: "alpha",
+        worktree: dir,
+        branch_state: "leased",
+        in_flight: "01-do-it",
+      },
       { slug: "beta", worktree: "-", branch_state: "none", in_flight: "none" },
     ]);
   });
@@ -60,12 +83,16 @@ describe("enter --list", () => {
   it("reports an existing branch without a worktree", () => {
     git("branch", "beta");
     fakeTreehouse("");
-    expect(listEnterable({ root: dir }).find((r) => r.slug === "beta")?.branch_state).toBe("branch");
+    expect(
+      listEnterable({ root: dir }).find((r) => r.slug === "beta")?.branch_state,
+    ).toBe("branch");
   });
 
   it("works when treehouse is missing", () => {
     // Keep git reachable, drop every PATH dir that has treehouse.
-    const keep = (oldPath ?? "").split(delimiter).filter((d) => d && !existsSync(join(d, "treehouse")));
+    const keep = (oldPath ?? "")
+      .split(delimiter)
+      .filter((d) => d && !existsSync(join(d, "treehouse")));
     process.env["PATH"] = keep.join(delimiter);
     const rows = listEnterable({ root: dir });
     expect(rows.map((r) => r.worktree)).toEqual(["-", "-"]);

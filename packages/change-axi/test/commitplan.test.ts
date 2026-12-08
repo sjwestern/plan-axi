@@ -7,11 +7,23 @@ import { main } from "../src/cli.js";
 
 let dir: string;
 let xdg: string | undefined;
-const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const git = (...a: string[]): string =>
+  execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
@@ -19,11 +31,29 @@ const run = async (...argv: string[]): Promise<{ out: string; code: number }> =>
 const plan = async (P: string): Promise<void> => {
   await run("new", P, "Demo");
   await run("step", "add", P, "First", "--owns", "src/");
-  for (const s of ["Why", "Context", "What changes", "Out of scope", "Approach", "Acceptance", "Docs impact", "Risks and open questions"]) {
+  for (const s of [
+    "Why",
+    "Context",
+    "What changes",
+    "Out of scope",
+    "Approach",
+    "Acceptance",
+    "Docs impact",
+    "Risks and open questions",
+  ]) {
     await run("write", P, "proposal", "--section", s, "--body", "x");
   }
-  await run("write", P, "proposal", "--section", "Steps", "--body", "- `01-first.md` - it");
-  for (const s of ["Goal", "Context", "Work", "Done when"]) await run("write", P, "01", "--section", s, "--body", "x");
+  await run(
+    "write",
+    P,
+    "proposal",
+    "--section",
+    "Steps",
+    "--body",
+    "- `01-first.md` - it",
+  );
+  for (const s of ["Goal", "Context", "Work", "Done when"])
+    await run("write", P, "01", "--section", s, "--body", "x");
 };
 const body = (): string => git("log", "-1", "--format=%B");
 
@@ -83,7 +113,10 @@ describe("commit-plan", () => {
   });
 
   it("applies config overrides", async () => {
-    writeFileSync(join(dir, ".plan-axi.toml"), '[commit]\nplan_type = "feat"\nscope = ""\ntrailer = ""\n');
+    writeFileSync(
+      join(dir, ".plan-axi.toml"),
+      '[commit]\nplan_type = "feat"\nscope = ""\ntrailer = ""\n',
+    );
     git("add", ".plan-axi.toml");
     git("commit", "-q", "-m", "cfg");
     await plan("demo");

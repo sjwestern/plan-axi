@@ -1,8 +1,26 @@
 import { AxiError } from "axi-sdk-js";
+import {
+  type CmdSpec,
+  flagBool,
+  flagStr,
+  parseArgs,
+  parseLimit,
+} from "../args.js";
+import {
+  ADR_STATUSES,
+  type Ctx,
+  type Doc,
+  displayTitle,
+  printRef,
+  requireDocsDir,
+} from "../model.js";
+import {
+  findSectionOrUndefined,
+  parseSections,
+  sectionText,
+  splitLines,
+} from "../sections.js";
 import type { AxiStructuredOutput } from "../types.js";
-import { flagBool, flagStr, parseArgs, parseLimit, type CmdSpec } from "../args.js";
-import { ADR_STATUSES, displayTitle, printRef, requireDocsDir, type Ctx, type Doc } from "../model.js";
-import { findSectionOrUndefined, parseSections, sectionText, splitLines } from "../sections.js";
 import { adrFixRefsCommand } from "./adrfixrefs.js";
 import { adrRenumberCommand } from "./adrrenumber.js";
 import { listDocs, searchDocs, terms } from "./read.js";
@@ -45,7 +63,9 @@ const SEARCH_SPEC: CmdSpec = {
 };
 
 function num(ctx: Ctx, d: Doc): string {
-  return d.adrNumber === undefined ? "-" : printRef(ctx, String(d.adrNumber).padStart(4, "0"));
+  return d.adrNumber === undefined
+    ? "-"
+    : printRef(ctx, String(d.adrNumber).padStart(4, "0"));
 }
 
 function decision(ctx: Ctx, d: Doc): string {
@@ -60,7 +80,12 @@ function decision(ctx: Ctx, d: Doc): string {
     : flat;
 }
 
-function adrRow(ctx: Ctx, d: Doc, full: boolean, matched?: string): Record<string, string> {
+function adrRow(
+  ctx: Ctx,
+  d: Doc,
+  full: boolean,
+  matched?: string,
+): Record<string, string> {
   const r: Record<string, string> = {
     number: num(ctx, d),
     title: displayTitle(d),
@@ -77,9 +102,9 @@ function adrRow(ctx: Ctx, d: Doc, full: boolean, matched?: string): Record<strin
 
 function bare(ctx: Ctx, section: string): AxiStructuredOutput {
   const adrs = listDocs(ctx, { section }).hits;
-  const by = ADR_STATUSES.map((st) => [st, adrs.filter((d) => d.status === st).length] as const).filter(
-    ([, n]) => n > 0,
-  );
+  const by = ADR_STATUSES.map(
+    (st) => [st, adrs.filter((d) => d.status === st).length] as const,
+  ).filter(([, n]) => n > 0);
   return {
     adrs: `${adrs.length} in ${section}`,
     status: Object.fromEntries(by),
@@ -94,14 +119,20 @@ function bare(ctx: Ctx, section: string): AxiStructuredOutput {
 function list(ctx: Ctx, section: string, args: string[]): AxiStructuredOutput {
   const p = parseArgs(LIST_SPEC, args);
   const statusRaw = flagStr(p, "--status") ?? "all";
-  if (statusRaw !== "all" && !(ADR_STATUSES as readonly string[]).includes(statusRaw)) {
+  if (
+    statusRaw !== "all" &&
+    !(ADR_STATUSES as readonly string[]).includes(statusRaw)
+  ) {
     throw new AxiError(`invalid status ${statusRaw}`, "VALIDATION_ERROR", [
       `Use one of: ${ADR_STATUSES.join(", ")}, all`,
     ]);
   }
   const limit = parseLimit(p, 100);
   const full = flagBool(p, "--full");
-  const { hits } = listDocs(ctx, { section, status: statusRaw === "all" ? undefined : statusRaw });
+  const { hits } = listDocs(ctx, {
+    section,
+    status: statusRaw === "all" ? undefined : statusRaw,
+  });
   if (hits.length === 0) {
     const total = listDocs(ctx, { section }).hits.length;
     return {
@@ -115,25 +146,37 @@ function list(ctx: Ctx, section: string, args: string[]): AxiStructuredOutput {
     adrs: shown.map((d) => adrRow(ctx, d, full)),
   };
   out["help"] = [
-    ...(hits.length > shown.length ? [`Run \`docs-axi adr list --limit ${hits.length}\` for all`] : []),
+    ...(hits.length > shown.length
+      ? [`Run \`docs-axi adr list --limit ${hits.length}\` for all`]
+      : []),
     "Run `docs-axi show <number>` to read one",
   ];
   return out;
 }
 
-function search(ctx: Ctx, section: string, args: string[]): AxiStructuredOutput {
+function search(
+  ctx: Ctx,
+  section: string,
+  args: string[],
+): AxiStructuredOutput {
   const p = parseArgs(SEARCH_SPEC, args);
   const limit = parseLimit(p, 10);
   const ts = terms(p.pos);
   if (ts.length === 0) {
-    throw new AxiError("search needs at least one alphanumeric term", "VALIDATION_ERROR");
+    throw new AxiError(
+      "search needs at least one alphanumeric term",
+      "VALIDATION_ERROR",
+    );
   }
   const full = flagBool(p, "--full");
   const scored = searchDocs(ctx, ts, { section, all: flagBool(p, "--all") });
   if (scored.length === 0) {
     return {
       adrs: `0 ADR matches for: ${ts.join(" ")}`,
-      help: ["Run `docs-axi adr list` to browse all ADRs", "If no ADR covers this, say so in the plan"],
+      help: [
+        "Run `docs-axi adr list` to browse all ADRs",
+        "If no ADR covers this, say so in the plan",
+      ],
     };
   }
   const shown = scored.slice(0, limit);
@@ -161,8 +204,9 @@ export function adrCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   if (sub === "list") return list(ctx, section, rest);
   if (sub === "search") return search(ctx, section, rest);
   throw new AxiError(`unknown adr subcommand "${sub}"`, "VALIDATION_ERROR", [
-    sub.startsWith("--") ? "Subcommands: list, search, add, renumber, fix-refs" : `To create an ADR run: docs-axi adr add "${sub}" --summary "<one line>"`,
+    sub.startsWith("--")
+      ? "Subcommands: list, search, add, renumber, fix-refs"
+      : `To create an ADR run: docs-axi adr add "${sub}" --summary "<one line>"`,
     "Subcommands: list, search, add, renumber, fix-refs",
   ]);
 }
-

@@ -1,5 +1,13 @@
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -10,19 +18,39 @@ let dir: string;
 let wt: string;
 let bin: string;
 let oldPath: string | undefined;
-const sh = (cwd: string, ...a: string[]): string => execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
+const sh = (cwd: string, ...a: string[]): string =>
+  execFileSync("git", a, { cwd, encoding: "utf8" }).trim();
 const git = (...a: string[]): string => sh(dir, ...a);
 const wgit = (...a: string[]): string => sh(wt, ...a);
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
 };
-const tasks = (...a: string[]): string => execFileSync("tasks-axi", [...a, "--file", `specs/changes/active/${S}/tasks.md`], { cwd: wt, encoding: "utf8" });
-const returnLog = (): string => (existsSync(join(bin, "returned.log")) ? readFileSync(join(bin, "returned.log"), "utf8") : "");
+const tasks = (...a: string[]): string =>
+  execFileSync(
+    "tasks-axi",
+    [...a, "--file", `specs/changes/active/${S}/tasks.md`],
+    { cwd: wt, encoding: "utf8" },
+  );
+const returnLog = (): string =>
+  existsSync(join(bin, "returned.log"))
+    ? readFileSync(join(bin, "returned.log"), "utf8")
+    : "";
 
 beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), "change-axi-fin-"));
@@ -33,19 +61,47 @@ beforeEach(async () => {
   git("config", "user.name", "t");
   await run("new", S, "Demo change");
   await run("step", "add", S, "Do it", "--owns", "src/");
-  for (const s of ["Why", "Context", "What changes", "Out of scope", "Approach", "Acceptance", "Risks and open questions"]) {
+  for (const s of [
+    "Why",
+    "Context",
+    "What changes",
+    "Out of scope",
+    "Approach",
+    "Acceptance",
+    "Risks and open questions",
+  ]) {
     await run("write", S, "proposal", "--section", s, "--body", "x");
   }
-  await run("write", S, "proposal", "--section", "Steps", "--body", "- `01-do-it.md` - it");
-  await run("write", S, "proposal", "--section", "Docs impact", "--body", "None - test");
-  for (const s of ["Goal", "Context", "Work", "Done when"]) await run("write", S, "01", "--section", s, "--body", "x");
+  await run(
+    "write",
+    S,
+    "proposal",
+    "--section",
+    "Steps",
+    "--body",
+    "- `01-do-it.md` - it",
+  );
+  await run(
+    "write",
+    S,
+    "proposal",
+    "--section",
+    "Docs impact",
+    "--body",
+    "None - test",
+  );
+  for (const s of ["Goal", "Context", "Work", "Done when"])
+    await run("write", S, "01", "--section", s, "--body", "x");
   mkdirSync(join(dir, "docs"));
   writeFileSync(join(dir, "docs/.gitkeep"), "");
   git("add", "-A");
   git("commit", "-q", "-m", "plan");
   git("worktree", "add", "-q", "-b", S, wt);
   // fake treehouse
-  writeFileSync(join(bin, "treehouse"), `#!/bin/sh\nif [ "$1" = status ]; then echo "1  ${wt} [${S}]"; elif [ "$1" = return ]; then echo "$2" >> "${bin}/returned.log"; if [ -f "${bin}/detach" ]; then git -C "${wt}" checkout -q --detach; fi; fi\n`);
+  writeFileSync(
+    join(bin, "treehouse"),
+    `#!/bin/sh\nif [ "$1" = status ]; then echo "1  ${wt} [${S}]"; elif [ "$1" = return ]; then echo "$2" >> "${bin}/returned.log"; if [ -f "${bin}/detach" ]; then git -C "${wt}" checkout -q --detach; fi; fi\n`,
+  );
   chmodSync(join(bin, "treehouse"), 0o755);
   oldPath = process.env["PATH"];
   process.env["PATH"] = `${bin}:${oldPath}`;

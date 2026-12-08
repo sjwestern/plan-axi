@@ -38,7 +38,8 @@ export interface DocsConfig {
 export const DEFAULT_GUIDES: Record<string, string> = {
   domain: "what the system is for: concepts, rules, behavior in user terms",
   architecture: "how it is built now: components, boundaries, conventions",
-  decisions: "ADRs: why one choice was made, one decision per file, immutable once accepted",
+  decisions:
+    "ADRs: why one choice was made, one decision per file, immutable once accepted",
 };
 export const DEFAULT_SECTIONS = ["domain", "architecture", "decisions"];
 export const DEFAULT_ADR = "decisions";
@@ -49,7 +50,14 @@ function bad(path: string, msg: string): never {
 }
 
 /** Top-level docs entries owned by other tools; never indexed or reported. Dot-entries are always skipped. */
-export const DEFAULT_IGNORE = ["node_modules/", "_build/", "_site/", "site/", "dist/", "build/"];
+export const DEFAULT_IGNORE = [
+  "node_modules/",
+  "_build/",
+  "_site/",
+  "site/",
+  "dist/",
+  "build/",
+];
 
 export type Value = string | boolean | string[];
 
@@ -73,8 +81,12 @@ function parseString(s: string, where: string): string {
       /* fall through */
     }
   }
-  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'")) return t.slice(1, -1);
-  throw new AxiError(`${where}: expected a quoted string, got ${t}`, "VALIDATION_ERROR");
+  if (t.length >= 2 && t.startsWith("'") && t.endsWith("'"))
+    return t.slice(1, -1);
+  throw new AxiError(
+    `${where}: expected a quoted string, got ${t}`,
+    "VALIDATION_ERROR",
+  );
 }
 
 function parseValue(raw: string, where: string): Value {
@@ -120,7 +132,11 @@ export function parseToml(text: string, where: string): Record<string, Value> {
       continue;
     }
     const kv = /^([A-Za-z0-9_.-]+|"[^"]*")\s*=\s*(.*)$/.exec(line);
-    if (!kv) throw new AxiError(`${where}:${i + 1}: cannot parse "${line}"`, "VALIDATION_ERROR");
+    if (!kv)
+      throw new AxiError(
+        `${where}:${i + 1}: cannot parse "${line}"`,
+        "VALIDATION_ERROR",
+      );
     let val = kv[2] as string;
     if (val.trim().startsWith("[")) {
       while (!stripComment(val).trim().endsWith("]") && i + 1 < lines.length) {
@@ -129,7 +145,10 @@ export function parseToml(text: string, where: string): Record<string, Value> {
       line = val;
     }
     const key = kv[1]!.replace(/^"|"$/g, "");
-    out[table === "" ? key : `${table}.${key}`] = parseValue(val, `${where}:${i + 1}`);
+    out[table === "" ? key : `${table}.${key}`] = parseValue(
+      val,
+      `${where}:${i + 1}`,
+    );
   }
   return out;
 }
@@ -154,7 +173,11 @@ export interface DocsConfigProblem {
  * on a single key's value (a file checked alone); otherwise cross-key rules run too (merged view).
  * `origin` maps a key to the file that set it.
  */
-function layoutProblems(kv: Record<string, Value>, origin: Record<string, string>, local: boolean): DocsConfigProblem[] {
+function layoutProblems(
+  kv: Record<string, Value>,
+  origin: Record<string, string>,
+  local: boolean,
+): DocsConfigProblem[] {
   const out: DocsConfigProblem[] = [];
   const at = (k: string): string => origin[k] ?? "config";
   const add = (key: string, message: string): void => {
@@ -162,19 +185,24 @@ function layoutProblems(kv: Record<string, Value>, origin: Record<string, string
   };
   if ("docs.dir" in kv) {
     const v = kv["docs.dir"];
-    if (typeof v !== "string" || v.trim() === "") add("docs.dir", "docs.dir must be a non-empty string");
+    if (typeof v !== "string" || v.trim() === "")
+      add("docs.dir", "docs.dir must be a non-empty string");
   }
   let names = DEFAULT_SECTIONS;
   if ("docs.sections" in kv) {
     const v = kv["docs.sections"];
-    if (!Array.isArray(v) || v.length === 0) add("docs.sections", "docs.sections must be a non-empty array of names");
+    if (!Array.isArray(v) || v.length === 0)
+      add("docs.sections", "docs.sections must be a non-empty array of names");
     else names = v;
   }
   const seen = new Set<string>();
   for (const n of names) {
-    if (!NAME_RE.test(n)) add("docs.sections", `docs.sections: "${n}" is not a lowercase slug`);
-    if (n === "other") add("docs.sections", 'docs.sections: "other" is reserved');
-    if (seen.has(n)) add("docs.sections", `docs.sections: duplicate section "${n}"`);
+    if (!NAME_RE.test(n))
+      add("docs.sections", `docs.sections: "${n}" is not a lowercase slug`);
+    if (n === "other")
+      add("docs.sections", 'docs.sections: "other" is reserved');
+    if (seen.has(n))
+      add("docs.sections", `docs.sections: duplicate section "${n}"`);
     seen.add(n);
   }
   const guidePrefix = "docs.section.";
@@ -186,30 +214,46 @@ function layoutProblems(kv: Record<string, Value>, origin: Record<string, string
       continue;
     }
     if (typeof kv[k] !== "string") add(k, `${k} must be a string`);
-    else if (!local && !seen.has(m[1] as string)) add(k, `${k}: "${m[1]}" is not in docs.sections`);
+    else if (!local && !seen.has(m[1] as string))
+      add(k, `${k}: "${m[1]}" is not in docs.sections`);
   }
   if ("docs.adr" in kv) {
     const v = kv["docs.adr"];
     if (typeof v === "string") {
-      if (!local && !seen.has(v)) add("docs.adr", `docs.adr: "${v}" is not in docs.sections`);
-    } else if (v !== false) add("docs.adr", "docs.adr must be a section name or false");
+      if (!local && !seen.has(v))
+        add("docs.adr", `docs.adr: "${v}" is not in docs.sections`);
+    } else if (v !== false)
+      add("docs.adr", "docs.adr must be a section name or false");
   }
   if (!local) {
     for (const name of names) {
       const g = kv[`${guidePrefix}${name}.guide`];
-      const guide = typeof g === "string" && g.trim() !== "" ? g.trim() : DEFAULT_GUIDES[name];
-      if (guide === undefined) add("docs.sections", `section "${name}" needs a guide: set docs.section.${name}.guide`);
+      const guide =
+        typeof g === "string" && g.trim() !== ""
+          ? g.trim()
+          : DEFAULT_GUIDES[name];
+      if (guide === undefined)
+        add(
+          "docs.sections",
+          `section "${name}" needs a guide: set docs.section.${name}.guide`,
+        );
     }
   }
   return out;
 }
 
 /** Build and validate the layout from the merged keys; throws the first problem. */
-function resolveLayout(kv: Record<string, Value>, origin: Record<string, string>): Layout {
+function resolveLayout(
+  kv: Record<string, Value>,
+  origin: Record<string, string>,
+): Layout {
   const first = layoutProblems(kv, origin, false)[0];
   if (first) bad(first.file, first.message);
   const dir = "docs.dir" in kv ? (kv["docs.dir"] as string).trim() : "docs";
-  const names = "docs.sections" in kv ? (kv["docs.sections"] as string[]) : DEFAULT_SECTIONS;
+  const names =
+    "docs.sections" in kv
+      ? (kv["docs.sections"] as string[])
+      : DEFAULT_SECTIONS;
   const seen = new Set(names);
   const guidePrefix = "docs.section.";
   let adr: string | undefined;
@@ -219,7 +263,10 @@ function resolveLayout(kv: Record<string, Value>, origin: Record<string, string>
   } else if (seen.has(DEFAULT_ADR)) adr = DEFAULT_ADR;
   const sections: SectionDef[] = names.map((name) => {
     const g = kv[`${guidePrefix}${name}.guide`];
-    const guide = typeof g === "string" && g.trim() !== "" ? g.trim() : DEFAULT_GUIDES[name];
+    const guide =
+      typeof g === "string" && g.trim() !== ""
+        ? g.trim()
+        : DEFAULT_GUIDES[name];
     return { name, guide: guide as string, kind: name === adr ? "adr" : "doc" };
   });
   return adr === undefined ? { dir, sections } : { dir, sections, adr };
@@ -239,7 +286,12 @@ const CONFIG_SOURCES = (root: string) =>
 export function docsConfigProblems(root: string): DocsConfigProblem[] {
   const out: DocsConfigProblem[] = [];
   const push = (p: DocsConfigProblem): void => {
-    if (!out.some((q) => q.file === p.file && q.key === p.key && q.message === p.message)) out.push(p);
+    if (
+      !out.some(
+        (q) => q.file === p.file && q.key === p.key && q.message === p.message,
+      )
+    )
+      out.push(p);
   };
   const layoutKv: Record<string, Value> = {};
   const origin: Record<string, string> = {};
@@ -249,15 +301,26 @@ export function docsConfigProblems(root: string): DocsConfigProblem[] {
     try {
       kv = parseToml(readFileSync(path, "utf8"), path);
     } catch (e) {
-      push({ file: path, key: "", message: e instanceof Error ? e.message : String(e) });
+      push({
+        file: path,
+        key: "",
+        message: e instanceof Error ? e.message : String(e),
+      });
       continue;
     }
     const own: Record<string, Value> = {};
     const ownOrigin: Record<string, string> = {};
     for (const [k, v] of Object.entries(kv)) {
-      if (k === "docs.ignore" && !Array.isArray(v)) push({ file: path, key: k, message: "docs.ignore must be an array" });
-      else if (k.startsWith("docs.map.") && !Array.isArray(v)) push({ file: path, key: k, message: `${k} must be an array` });
-      else if (k === "docs.dir" || k === "docs.sections" || k === "docs.adr" || k.startsWith("docs.section.")) {
+      if (k === "docs.ignore" && !Array.isArray(v))
+        push({ file: path, key: k, message: "docs.ignore must be an array" });
+      else if (k.startsWith("docs.map.") && !Array.isArray(v))
+        push({ file: path, key: k, message: `${k} must be an array` });
+      else if (
+        k === "docs.dir" ||
+        k === "docs.sections" ||
+        k === "docs.adr" ||
+        k.startsWith("docs.section.")
+      ) {
         own[k] = v;
         ownOrigin[k] = path;
         layoutKv[k] = v;
@@ -271,7 +334,12 @@ export function docsConfigProblems(root: string): DocsConfigProblem[] {
 }
 
 export function loadConfig(root: string): DocsConfig {
-  const cfg: DocsConfig = { ignore: [...DEFAULT_IGNORE], map: {}, sources: [], layout: resolveLayout({}, {}) };
+  const cfg: DocsConfig = {
+    ignore: [...DEFAULT_IGNORE],
+    map: {},
+    sources: [],
+    layout: resolveLayout({}, {}),
+  };
   const layoutKv: Record<string, Value> = {};
   const origin: Record<string, string> = {};
   for (const [label, path] of CONFIG_SOURCES(root)) {
@@ -280,13 +348,26 @@ export function loadConfig(root: string): DocsConfig {
     cfg.sources.push(label);
     for (const [k, v] of Object.entries(kv)) {
       if (k === "docs.ignore") {
-        if (!Array.isArray(v)) throw new AxiError(`${path}: docs.ignore must be an array`, "VALIDATION_ERROR");
+        if (!Array.isArray(v))
+          throw new AxiError(
+            `${path}: docs.ignore must be an array`,
+            "VALIDATION_ERROR",
+          );
         cfg.ignore = union(cfg.ignore, v);
       } else if (k.startsWith("docs.map.")) {
-        if (!Array.isArray(v)) throw new AxiError(`${path}: ${k} must be an array`, "VALIDATION_ERROR");
+        if (!Array.isArray(v))
+          throw new AxiError(
+            `${path}: ${k} must be an array`,
+            "VALIDATION_ERROR",
+          );
         const section = k.slice("docs.map.".length);
         cfg.map[section] = union(cfg.map[section] ?? [], v);
-      } else if (k === "docs.dir" || k === "docs.sections" || k === "docs.adr" || k.startsWith("docs.section.")) {
+      } else if (
+        k === "docs.dir" ||
+        k === "docs.sections" ||
+        k === "docs.adr" ||
+        k.startsWith("docs.section.")
+      ) {
         layoutKv[k] = v; // repo overrides user
         origin[k] = path;
       }
@@ -304,7 +385,9 @@ export function loadRawConfig(root: string): Record<string, Value> {
   const out: Record<string, Value> = {};
   for (const path of [userConfigPath(), join(root, ".plan-axi.toml")]) {
     if (!existsSync(path)) continue;
-    for (const [k, v] of Object.entries(parseToml(readFileSync(path, "utf8"), path))) {
+    for (const [k, v] of Object.entries(
+      parseToml(readFileSync(path, "utf8"), path),
+    )) {
       const prev = out[k];
       out[k] = Array.isArray(prev) && Array.isArray(v) ? union(prev, v) : v;
     }

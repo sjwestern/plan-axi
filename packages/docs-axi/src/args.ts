@@ -39,14 +39,22 @@ export function parseArgs(spec: CmdSpec, args: string[]): Parsed {
     const name = eq >= 0 ? arg.slice(0, eq) : arg;
     const kind = known[name];
     if (kind === undefined) {
-      throw new AxiError(`unknown flag ${name} for \`${spec.name}\``, "VALIDATION_ERROR", [
-        `valid flags for \`${spec.name}\`: ${Object.keys(known).join(", ")} (--help always allowed)`,
-        `usage: ${spec.usage}`,
-      ]);
+      throw new AxiError(
+        `unknown flag ${name} for \`${spec.name}\``,
+        "VALIDATION_ERROR",
+        [
+          `valid flags for \`${spec.name}\`: ${Object.keys(known).join(", ")} (--help always allowed)`,
+          `usage: ${spec.usage}`,
+        ],
+      );
     }
     if (kind === "boolean") {
       if (eq >= 0) {
-        throw new AxiError(`${name} does not take a value`, "VALIDATION_ERROR", [`usage: ${spec.usage}`]);
+        throw new AxiError(
+          `${name} does not take a value`,
+          "VALIDATION_ERROR",
+          [`usage: ${spec.usage}`],
+        );
       }
       flags[name] = true;
       continue;
@@ -89,14 +97,22 @@ export function parseLimit(p: Parsed, fallback: number): number {
   const raw = flagStr(p, "--limit");
   if (raw === undefined) return fallback;
   if (!/^[1-9]\d*$/.test(raw)) {
-    throw new AxiError("--limit must be a positive integer", "VALIDATION_ERROR");
+    throw new AxiError(
+      "--limit must be a positive integer",
+      "VALIDATION_ERROR",
+    );
   }
   return Number(raw);
 }
 
 export function requireSingleLine(flag: string, value: string): string {
   const v = value.trim();
-  if (v === "") throw new AxiError(`${flag} requires a non-empty value`, "VALIDATION_ERROR");
-  if (/[\r\n]/.test(v)) throw new AxiError(`${flag} must be a single line`, "VALIDATION_ERROR");
+  if (v === "")
+    throw new AxiError(
+      `${flag} requires a non-empty value`,
+      "VALIDATION_ERROR",
+    );
+  if (/[\r\n]/.test(v))
+    throw new AxiError(`${flag} must be a single line`, "VALIDATION_ERROR");
   return v;
 }

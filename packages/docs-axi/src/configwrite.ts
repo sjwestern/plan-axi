@@ -38,22 +38,44 @@ function validateCandidate(text: string): void {
 
 export function writeLayoutConfig(root: string, changes: LayoutChanges): void {
   const path = join(root, ".plan-axi.toml");
-  applyTomlEdit(path, (lines) => {
-  const selectedSections = changes.sections;
-  if (selectedSections) lines = pruneRemovedGuides(lines, new Set(selectedSections));
-  if (changes.dir !== undefined) upsertKey(lines, "docs", "dir", quote(changes.dir));
-  if (selectedSections !== undefined) upsertKey(lines, "docs", "sections", `[${selectedSections.map(quote).join(", ")}]`);
-  if (changes.adr !== undefined) upsertKey(lines, "docs", "adr", changes.adr === null ? "false" : quote(changes.adr));
-  for (const { name, guide } of changes.guides ?? []) {
-    upsertKey(lines, `docs.section.${name}`, "guide", quote(guide));
-  }
-  return lines;
-  }, validateCandidate);
+  applyTomlEdit(
+    path,
+    (lines) => {
+      const selectedSections = changes.sections;
+      if (selectedSections)
+        lines = pruneRemovedGuides(lines, new Set(selectedSections));
+      if (changes.dir !== undefined)
+        upsertKey(lines, "docs", "dir", quote(changes.dir));
+      if (selectedSections !== undefined)
+        upsertKey(
+          lines,
+          "docs",
+          "sections",
+          `[${selectedSections.map(quote).join(", ")}]`,
+        );
+      if (changes.adr !== undefined)
+        upsertKey(
+          lines,
+          "docs",
+          "adr",
+          changes.adr === null ? "false" : quote(changes.adr),
+        );
+      for (const { name, guide } of changes.guides ?? []) {
+        upsertKey(lines, `docs.section.${name}`, "guide", quote(guide));
+      }
+      return lines;
+    },
+    validateCandidate,
+  );
 }
 
 export function parseGuide(value: string): { name: string; guide: string } {
   const split = value.indexOf("=");
-  if (split < 1) throw new AxiError(`invalid --guide ${value}; expected name="text"`, "VALIDATION_ERROR");
+  if (split < 1)
+    throw new AxiError(
+      `invalid --guide ${value}; expected name="text"`,
+      "VALIDATION_ERROR",
+    );
   const name = value.slice(0, split).trim();
   const raw = value.slice(split + 1).trim();
   let guide: string;
@@ -61,7 +83,11 @@ export function parseGuide(value: string): { name: string; guide: string } {
     guide = JSON.parse(raw) as string;
   } catch {
     if (raw.startsWith("'") && raw.endsWith("'")) guide = raw.slice(1, -1);
-    else throw new AxiError(`invalid --guide ${value}; expected name="text"`, "VALIDATION_ERROR");
+    else
+      throw new AxiError(
+        `invalid --guide ${value}; expected name="text"`,
+        "VALIDATION_ERROR",
+      );
   }
   if (typeof guide !== "string" || guide.trim() === "") {
     throw new AxiError("--guide text must be non-empty", "VALIDATION_ERROR");

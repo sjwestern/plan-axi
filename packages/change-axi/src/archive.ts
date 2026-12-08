@@ -2,15 +2,21 @@ import { existsSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
 import type { Layout } from "docs-axi/lib/config";
-import { readText, writeText } from "docs-axi/lib/fsutil";
 import { parseDoc, setFrontmatter } from "docs-axi/lib/frontmatter";
+import { readText, writeText } from "docs-axi/lib/fsutil";
 import { writeIndex } from "docs-axi/lib/indexgen";
 import { loadDocs } from "docs-axi/lib/model";
 import { splitDoc } from "docs-axi/lib/sectionedit";
 import { findSectionOrUndefined, sectionText } from "docs-axi/lib/sections";
-import { archivedDir, changeDir, getDocsConfig, type Ctx } from "./change.js";
+import { archivedDir, type Ctx, changeDir, getDocsConfig } from "./change.js";
 import { checkChange } from "./check.js";
-import { commit, defaultBranch, firstCommitOf, git, isAncestor } from "./git.js";
+import {
+  commit,
+  defaultBranch,
+  firstCommitOf,
+  git,
+  isAncestor,
+} from "./git.js";
 import { loadRepoRuntimes, type RepoRuntime } from "./repos.js";
 import { changeRepos, repoDefaultBranch, repoStatusRows } from "./start.js";
 import { listTasks, runTasks } from "./tasks.js";
@@ -26,9 +32,15 @@ export interface DocsImpact {
 }
 
 /** Markdown paths named in the proposal's "Docs impact" section. */
-export function parseDocsImpact(proposal: string, layout: Layout): { none: boolean; docs: DocsImpact[] } {
+export function parseDocsImpact(
+  proposal: string,
+  layout: Layout,
+): { none: boolean; docs: DocsImpact[] } {
   const d = splitDoc(proposal);
-  const s = findSectionOrUndefined(d.secs.filter((x) => x.level === 2), "Docs impact");
+  const s = findSectionOrUndefined(
+    d.secs.filter((x) => x.level === 2),
+    "Docs impact",
+  );
   const text = s ? sectionText(d.lines, s, true) : "";
   const none = /^\s*(-\s*)?None\b/im.test(text) && !/`[^`]+\.md`/.test(text);
   const docs: DocsImpact[] = [];
@@ -45,10 +57,13 @@ export function parseDocsImpact(proposal: string, layout: Layout): { none: boole
       }
       const path = raw.replace(/^\.\//, "").replace(/\\/g, "/");
       const adrPath = layout.adr
-        ? new RegExp(`^${escapeRegex(layout.dir)}/${escapeRegex(layout.adr)}/\\d{4}-.+\\.md$`).test(path)
+        ? new RegExp(
+            `^${escapeRegex(layout.dir)}/${escapeRegex(layout.adr)}/\\d{4}-.+\\.md$`,
+          ).test(path)
         : false;
       if (docs.some((x) => x.path === path && x.repo === repo)) continue;
-      if (repo) docs.push({ repo, path, adr: false, prefixedAdr: adrPath, removal });
+      if (repo)
+        docs.push({ repo, path, adr: false, prefixedAdr: adrPath, removal });
       else docs.push({ path, adr: adrPath, removal });
     }
   }
@@ -72,7 +87,12 @@ interface DocRoot {
 }
 
 /** Locate the docs root of an extra repo named in a Docs impact `repo:path` prefix. */
-function resolveDocRoot(ctx: Ctx, repo: string, slug: string, runtimes: () => Map<string, RepoRuntime>): DocRoot {
+function resolveDocRoot(
+  ctx: Ctx,
+  repo: string,
+  slug: string,
+  runtimes: () => Map<string, RepoRuntime>,
+): DocRoot {
   const refs = changeRepos(ctx, slug);
   const ref = refs.find((r) => r.name === repo);
   let rts = new Map<string, RepoRuntime>();
@@ -84,10 +104,16 @@ function resolveDocRoot(ctx: Ctx, repo: string, slug: string, runtimes: () => Ma
   const rt = rts.get(repo);
   if (!ref || !rt) {
     const known = [...new Set([...refs.map((r) => r.name), ...rts.keys()])];
-    throw new AxiError(`Docs impact names unknown repo "${repo}"`, "VALIDATION_ERROR", [
-      known.length > 0 ? `Known repos: ${known.join(", ")}` : "No repos are configured",
-      "Add it to the proposal Repos: header and [repos.<name>] in .plan-axi.toml",
-    ]);
+    throw new AxiError(
+      `Docs impact names unknown repo "${repo}"`,
+      "VALIDATION_ERROR",
+      [
+        known.length > 0
+          ? `Known repos: ${known.join(", ")}`
+          : "No repos are configured",
+        "Add it to the proposal Repos: header and [repos.<name>] in .plan-axi.toml",
+      ],
+    );
   }
   const base = ref.base ?? repoDefaultBranch(rt);
   const row = repoStatusRows(rt).find((r) => r.branch === slug);
@@ -110,17 +136,35 @@ export interface ArchiveReport {
   next?: string[];
 }
 
-export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): ArchiveReport {
+export function archiveChange(
+  ctx: Ctx,
+  slug: string,
+  o: ArchiveOptions,
+): ArchiveReport {
   const config = getDocsConfig(ctx);
   const layout = config.layout;
   const active = changeDir(ctx, slug);
   const arch = archivedDir(ctx);
-  const done = existsSync(arch) ? readdirSync(arch).find((d) => /^\d{4}-\d{2}-\d{2}-/.test(d) && d.slice(11) === slug) : undefined;
+  const done = existsSync(arch)
+    ? readdirSync(arch).find(
+        (d) => /^\d{4}-\d{2}-\d{2}-/.test(d) && d.slice(11) === slug,
+      )
+    : undefined;
   if (!existsSync(active) && done) {
     if (!o.dryRun) ensureBacklogDone(ctx, slug);
-    return { mode: "already archived", target: `specs/changes/archived/${done}`, adrs: [], untouched: [], already: true };
+    return {
+      mode: "already archived",
+      target: `specs/changes/archived/${done}`,
+      adrs: [],
+      untouched: [],
+      already: true,
+    };
   }
-  if (!existsSync(active)) throw new AxiError(`change "${slug}" not found in specs/changes/active/`, "NOT_FOUND");
+  if (!existsSync(active))
+    throw new AxiError(
+      `change "${slug}" not found in specs/changes/active/`,
+      "NOT_FOUND",
+    );
 
   // where
   const base = defaultBranch(ctx);
@@ -128,58 +172,122 @@ export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): Archiv
   let mode: string;
   if (current === slug) mode = "branch";
   else if (current === base) {
-    if (!git(ctx, ["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`], true) || !isAncestor(ctx, slug)) {
-      throw new AxiError(`on ${base} but branch "${slug}" is not merged`, "VALIDATION_ERROR", [`Merge ${slug} first, or run archive on the ${slug} branch`]);
+    if (
+      !git(
+        ctx,
+        ["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`],
+        true,
+      ) ||
+      !isAncestor(ctx, slug)
+    ) {
+      throw new AxiError(
+        `on ${base} but branch "${slug}" is not merged`,
+        "VALIDATION_ERROR",
+        [`Merge ${slug} first, or run archive on the ${slug} branch`],
+      );
     }
     mode = "main (after merge)";
   } else {
-    throw new AxiError(`on branch "${current}"`, "VALIDATION_ERROR", [`Run archive on branch ${slug} (preferred) or on ${base} after merging ${slug}`]);
+    throw new AxiError(`on branch "${current}"`, "VALIDATION_ERROR", [
+      `Run archive on branch ${slug} (preferred) or on ${base} after merging ${slug}`,
+    ]);
   }
 
-  const dirty = git(ctx, ["status", "--porcelain", "--", "specs", layout.dir, "backlog.md"]);
-  if (dirty !== "") throw new AxiError(`uncommitted changes in specs/, ${layout.dir}/ or backlog.md`, "VALIDATION_ERROR", dirty.split("\n").slice(0, 10).concat("Commit them first"));
+  const dirty = git(ctx, [
+    "status",
+    "--porcelain",
+    "--",
+    "specs",
+    layout.dir,
+    "backlog.md",
+  ]);
+  if (dirty !== "")
+    throw new AxiError(
+      `uncommitted changes in specs/, ${layout.dir}/ or backlog.md`,
+      "VALIDATION_ERROR",
+      dirty.split("\n").slice(0, 10).concat("Commit them first"),
+    );
 
   const tasks = listTasks(ctx.root, `specs/changes/active/${slug}/tasks.md`);
   const open = tasks.filter((t) => t.state !== "done");
   if (open.length > 0) {
-    throw new AxiError(`${open.length} task(s) not done: ${open.map((t) => `${t.id} (${t.state})`).join(", ")}`, "VALIDATION_ERROR", [
-      "Finish them, or drop with `tasks-axi rm <id> --file specs/changes/active/<slug>/tasks.md`",
-    ]);
+    throw new AxiError(
+      `${open.length} task(s) not done: ${open.map((t) => `${t.id} (${t.state})`).join(", ")}`,
+      "VALIDATION_ERROR",
+      [
+        "Finish them, or drop with `tasks-axi rm <id> --file specs/changes/active/<slug>/tasks.md`",
+      ],
+    );
   }
   const chk = checkChange(ctx, slug);
   const errs = chk.errors.filter((e) => !e.startsWith("SLUG_DONE"));
-  if (errs.length > 0) throw new AxiError("plan check failed", "VALIDATION_ERROR", errs.concat(`Run \`change-axi check ${slug}\``));
+  if (errs.length > 0)
+    throw new AxiError(
+      "plan check failed",
+      "VALIDATION_ERROR",
+      errs.concat(`Run \`change-axi check ${slug}\``),
+    );
 
   // docs impact
   const proposalPath = join(active, "proposal.md");
   const impact = parseDocsImpact(readText(proposalPath), layout);
   if (!impact.none && impact.docs.length === 0) {
-    throw new AxiError('proposal "Docs impact" names no .md paths and is not "None - <reason>"', "VALIDATION_ERROR", [`List docs as \`${layout.dir}/x.md\` in backticks, or write \`None - <reason>\``]);
+    throw new AxiError(
+      'proposal "Docs impact" names no .md paths and is not "None - <reason>"',
+      "VALIDATION_ERROR",
+      [
+        `List docs as \`${layout.dir}/x.md\` in backticks, or write \`None - <reason>\``,
+      ],
+    );
   }
-  const planCommit = firstCommitOf(ctx, `specs/changes/active/${slug}/proposal.md`);
-  if (!planCommit) throw new AxiError("proposal.md is not committed", "VALIDATION_ERROR", ["Commit the plan first"]);
-  const touched = new Set(git(ctx, ["diff", "--name-only", `${planCommit}..HEAD`]).split("\n").filter(Boolean));
+  const planCommit = firstCommitOf(
+    ctx,
+    `specs/changes/active/${slug}/proposal.md`,
+  );
+  if (!planCommit)
+    throw new AxiError("proposal.md is not committed", "VALIDATION_ERROR", [
+      "Commit the plan first",
+    ]);
+  const touched = new Set(
+    git(ctx, ["diff", "--name-only", `${planCommit}..HEAD`])
+      .split("\n")
+      .filter(Boolean),
+  );
   const untouched: string[] = [];
   let rtsCache: Map<string, RepoRuntime> | undefined;
-  const runtimes = (): Map<string, RepoRuntime> => (rtsCache ??= o.runtimes ?? loadRepoRuntimes(ctx.root));
+  const runtimes = (): Map<string, RepoRuntime> =>
+    (rtsCache ??= o.runtimes ?? loadRepoRuntimes(ctx.root));
   const roots = new Map<string, DocRoot>();
   const touchedByRepo = new Map<string, Set<string> | null>();
   for (const d of impact.docs) {
     if (d.repo && d.prefixedAdr) {
-      throw new AxiError(`Docs impact lists ADR ${d.repo}:${d.path} but ADRs live in the plan repo`, "VALIDATION_ERROR", [`List it without the \`${d.repo}:\` prefix`]);
+      throw new AxiError(
+        `Docs impact lists ADR ${d.repo}:${d.path} but ADRs live in the plan repo`,
+        "VALIDATION_ERROR",
+        [`List it without the \`${d.repo}:\` prefix`],
+      );
     }
-    if (d.repo && !roots.has(d.repo)) roots.set(d.repo, resolveDocRoot(ctx, d.repo, slug, runtimes));
+    if (d.repo && !roots.has(d.repo))
+      roots.set(d.repo, resolveDocRoot(ctx, d.repo, slug, runtimes));
   }
   // existence first: every doc must be found before the untouched gate applies
   for (const d of impact.docs) {
     if (d.removal) continue;
     if (!d.repo) {
-      if (!existsSync(join(ctx.root, d.path))) throw new AxiError(`Docs impact lists ${d.path} but it does not exist`, "VALIDATION_ERROR");
+      if (!existsSync(join(ctx.root, d.path)))
+        throw new AxiError(
+          `Docs impact lists ${d.path} but it does not exist`,
+          "VALIDATION_ERROR",
+        );
       continue;
     }
     const r = roots.get(d.repo) as DocRoot;
     if (!existsSync(join(r.root, d.path))) {
-      throw new AxiError(`Docs impact lists ${d.repo}:${d.path} but it does not exist`, "VALIDATION_ERROR", [`Searched ${r.where}`]);
+      throw new AxiError(
+        `Docs impact lists ${d.repo}:${d.path} but it does not exist`,
+        "VALIDATION_ERROR",
+        [`Searched ${r.where}`],
+      );
     }
   }
   for (const d of impact.docs) {
@@ -190,38 +298,74 @@ export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): Archiv
     }
     const r = roots.get(d.repo) as DocRoot;
     if (!touchedByRepo.has(d.repo)) {
-      const branchOk = r.rt.git(["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`], { allowFail: true }) !== "";
-      const names = branchOk ? r.rt.git(["diff", "--name-only", `${r.base}...${slug}`], { allowFail: true }) : undefined;
+      const branchOk =
+        r.rt.git(["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`], {
+          allowFail: true,
+        }) !== "";
+      const names = branchOk
+        ? r.rt.git(["diff", "--name-only", `${r.base}...${slug}`], {
+            allowFail: true,
+          })
+        : undefined;
       // branch gone (merged and deleted): existence-only, not untouched
-      touchedByRepo.set(d.repo, names === undefined ? null : new Set(names.split("\n").filter(Boolean)));
+      touchedByRepo.set(
+        d.repo,
+        names === undefined ? null : new Set(names.split("\n").filter(Boolean)),
+      );
     }
     const set = touchedByRepo.get(d.repo);
     if (set && !set.has(d.path)) untouched.push(`${d.repo}:${d.path}`);
   }
   if (untouched.length > 0 && !o.skipDocsCheck) {
-    throw new AxiError(`${untouched.length} doc(s) in Docs impact not changed since the plan commit`, "VALIDATION_ERROR", [
-      ...untouched,
-      "Update them, or pass --skip-docs-check and say why in the commit message",
-    ]);
+    throw new AxiError(
+      `${untouched.length} doc(s) in Docs impact not changed since the plan commit`,
+      "VALIDATION_ERROR",
+      [
+        ...untouched,
+        "Update them, or pass --skip-docs-check and say why in the commit message",
+      ],
+    );
   }
 
   // ADRs
   const adrs: ArchiveReport["adrs"] = [];
   for (const d of impact.docs.filter((x) => x.adr && !x.removal)) {
     const fm = parseDoc(readText(join(ctx.root, d.path))).data["status"];
-    adrs.push({ path: d.path, action: fm === "proposed" ? "accept" : `keep (${String(fm)})` });
+    adrs.push({
+      path: d.path,
+      action: fm === "proposed" ? "accept" : `keep (${String(fm)})`,
+    });
   }
 
   const date = new Date().toLocaleDateString("sv-SE");
   const targetRel = `specs/changes/archived/${date}-${slug}`;
   const target = join(ctx.root, targetRel);
-  if (existsSync(target)) throw new AxiError(`${targetRel} already exists`, "VALIDATION_ERROR");
+  if (existsSync(target))
+    throw new AxiError(`${targetRel} already exists`, "VALIDATION_ERROR");
   const report: ArchiveReport = { mode, target: targetRel, adrs, untouched };
-  if (mode === "branch") report.next = [`from the main checkout: change-axi finish ${slug}`];
+  if (mode === "branch")
+    report.next = [`from the main checkout: change-axi finish ${slug}`];
   const oldRel = `specs/changes/active/${slug}`;
   const scan = (): string[] => {
-    const out = git(ctx, ["grep", "-n", "-I", "-F", "-e", oldRel, "--", ".", `:!${oldRel}`, `:!${targetRel}`], true);
-    return out === "" ? [] : out.split("\n").map((l) => l.split(":").slice(0, 2).join(":"));
+    const out = git(
+      ctx,
+      [
+        "grep",
+        "-n",
+        "-I",
+        "-F",
+        "-e",
+        oldRel,
+        "--",
+        ".",
+        `:!${oldRel}`,
+        `:!${targetRel}`,
+      ],
+      true,
+    );
+    return out === ""
+      ? []
+      : out.split("\n").map((l) => l.split(":").slice(0, 2).join(":"));
   };
   if (o.dryRun) {
     const refs = scan();
@@ -237,7 +381,11 @@ export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): Archiv
       writeText(abs, setFrontmatter(readText(abs), { status: "accepted" }));
       a.action = "accepted";
     }
-    const dctx = { root: ctx.root, docsDir: resolve(ctx.root, layout.dir), config };
+    const dctx = {
+      root: ctx.root,
+      docsDir: resolve(ctx.root, layout.dir),
+      config,
+    };
     writeIndex(dctx, loadDocs(dctx));
   }
   mkdirSync(dirname(target), { recursive: true });
@@ -247,12 +395,20 @@ export function archiveChange(ctx: Ctx, slug: string, o: ArchiveOptions): Archiv
   if (refs.length > 0) report.references = refs;
   if (o.commit) {
     // A plan repo may have no docs dir yet (plans only), and git add fails on a missing pathspec.
-    const paths = ["specs", ...(existsSync(join(ctx.root, layout.dir)) ? [layout.dir] : []), "backlog.md"];
+    const paths = [
+      "specs",
+      ...(existsSync(join(ctx.root, layout.dir)) ? [layout.dir] : []),
+      "backlog.md",
+    ];
     git(ctx, ["add", "--", ...paths]);
     try {
       commit(ctx, `archive ${slug}`, slug);
     } catch (e) {
-      if (e instanceof AxiError) throw new AxiError(e.message, e.code, [...(e.suggestions ?? []), "Changes are staged; fix the hook problem and run git commit"]);
+      if (e instanceof AxiError)
+        throw new AxiError(e.message, e.code, [
+          ...(e.suggestions ?? []),
+          "Changes are staged; fix the hook problem and run git commit",
+        ]);
       throw e;
     }
     report.commit = git(ctx, ["rev-parse", "--short", "HEAD"]);
@@ -267,5 +423,6 @@ function escapeRegex(value: string): string {
 function ensureBacklogDone(ctx: Ctx, slug: string): void {
   if (!existsSync(join(ctx.root, "backlog.md"))) return;
   const t = listTasks(ctx.root, "backlog.md").find((x) => x.id === slug);
-  if (t && t.state !== "done") runTasks(ctx.root, ["done", slug, "--file", "backlog.md"]);
+  if (t && t.state !== "done")
+    runTasks(ctx.root, ["done", slug, "--file", "backlog.md"]);
 }

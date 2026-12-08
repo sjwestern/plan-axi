@@ -1,6 +1,11 @@
 import { existsSync, readFileSync, rmSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
-import { applyEol, detectEol, normalizeEol, writeText } from "docs-axi/lib/fsutil";
+import {
+  applyEol,
+  detectEol,
+  normalizeEol,
+  writeText,
+} from "docs-axi/lib/fsutil";
 
 export const START_MARK = "<!-- plan-axi:start -->";
 export const END_MARK = "<!-- plan-axi:end -->";
@@ -26,14 +31,23 @@ export function setupTarget(root: string, file?: string): string {
   return join(root, hit ?? "AGENTS.md");
 }
 
-const hasBlock = (text: string): boolean => text.includes(START_MARK) && text.indexOf(END_MARK) > text.indexOf(START_MARK);
+const hasBlock = (text: string): boolean =>
+  text.includes(START_MARK) &&
+  text.indexOf(END_MARK) > text.indexOf(START_MARK);
 
 /** True when any default target file already carries the managed block. */
 export function hasSetupBlock(root: string): boolean {
-  return TARGETS.some((t) => existsSync(join(root, t)) && hasBlock(readFileSync(join(root, t), "utf8")));
+  return TARGETS.some(
+    (t) =>
+      existsSync(join(root, t)) &&
+      hasBlock(readFileSync(join(root, t), "utf8")),
+  );
 }
 
-export function applySetup(root: string, file?: string): { path: string; changed: boolean; created: boolean } {
+export function applySetup(
+  root: string,
+  file?: string,
+): { path: string; changed: boolean; created: boolean } {
   const path = setupTarget(root, file);
   const created = !existsSync(path);
   const raw = created ? "" : readFileSync(path, "utf8");
@@ -42,8 +56,12 @@ export function applySetup(root: string, file?: string): { path: string; changed
   if (hasBlock(raw)) {
     const s = text.indexOf(START_MARK);
     const e = text.indexOf(END_MARK, s) + END_MARK.length;
-    if (text.slice(s, e) === SETUP_BLOCK) return { path, changed: false, created: false };
-    writeText(path, applyEol(text.slice(0, s) + SETUP_BLOCK + text.slice(e), eol));
+    if (text.slice(s, e) === SETUP_BLOCK)
+      return { path, changed: false, created: false };
+    writeText(
+      path,
+      applyEol(text.slice(0, s) + SETUP_BLOCK + text.slice(e), eol),
+    );
     return { path, changed: true, created: false };
   }
   const sep = text === "" ? "" : text.endsWith("\n") ? "\n" : "\n\n";
@@ -51,7 +69,10 @@ export function applySetup(root: string, file?: string): { path: string; changed
   return { path, changed: true, created };
 }
 
-export function removeSetup(root: string, file?: string): { path: string; changed: boolean } {
+export function removeSetup(
+  root: string,
+  file?: string,
+): { path: string; changed: boolean } {
   const path = setupTarget(root, file);
   if (!existsSync(path)) return { path, changed: false };
   const raw = readFileSync(path, "utf8");

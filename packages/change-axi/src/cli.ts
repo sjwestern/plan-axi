@@ -1,13 +1,13 @@
 import { isAbsolute, resolve } from "node:path";
 import { runAxiCli } from "axi-sdk-js";
-import { findRepoRoot } from "docs-axi/lib/fsutil";
 import { loadConfig } from "docs-axi/lib/config";
+import { findRepoRoot } from "docs-axi/lib/fsutil";
 import type { AxiRenderable } from "docs-axi/lib/types";
-import * as c from "./commands.js";
 import type { Ctx } from "./change.js";
+import * as c from "./commands.js";
 import { CONFIG_SPEC, configCommand } from "./configcmd.js";
-import { WHERE_SPEC, whereCommand } from "./where.js";
 import { VERSION } from "./version.js";
+import { WHERE_SPEC, whereCommand } from "./where.js";
 
 export const DESCRIPTION =
   "Manage change plans under specs/changes: scaffold proposal and steps, write sections, check the task graph. Prefer this over hand-creating plan files or editing tasks.md.";
@@ -72,13 +72,22 @@ export async function main(options: MainOptions = {}): Promise<void> {
   const cwd = options.cwd ?? process.cwd();
   const resolveCtx = (args: string[]): Ctx => {
     const flag = rootFlag(args);
-    const root = flag === undefined ? findRepoRoot(cwd) : isAbsolute(flag) ? flag : resolve(cwd, flag);
+    const root =
+      flag === undefined
+        ? findRepoRoot(cwd)
+        : isAbsolute(flag)
+          ? flag
+          : resolve(cwd, flag);
     // `config --verify` reports an invalid [docs] layout itself instead of failing here
     if (args.includes("--verify")) return { root };
     return { root, docsConfig: loadConfig(root) };
   };
-  const commands: Record<string, (args: string[], ctx: Ctx | undefined) => AxiRenderable> = {};
-  for (const [name, cmd] of Object.entries(COMMANDS)) commands[name] = (args, ctx) => cmd.run(ctx as Ctx, stripRoot(args));
+  const commands: Record<
+    string,
+    (args: string[], ctx: Ctx | undefined) => AxiRenderable
+  > = {};
+  for (const [name, cmd] of Object.entries(COMMANDS))
+    commands[name] = (args, ctx) => cmd.run(ctx as Ctx, stripRoot(args));
   await runAxiCli<Ctx>({
     ...(options.argv ? { argv: options.argv } : {}),
     ...(options.stdout ? { stdout: options.stdout } : {}),

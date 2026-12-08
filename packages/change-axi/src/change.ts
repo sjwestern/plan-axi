@@ -1,9 +1,9 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { loadConfig, type DocsConfig } from "docs-axi/lib/config";
+import { type DocsConfig, loadConfig } from "docs-axi/lib/config";
+import { normalizeEol, readText } from "docs-axi/lib/fsutil";
 import { listTasks, runTasks } from "./tasks.js";
-import { readText, normalizeEol } from "docs-axi/lib/fsutil";
 
 export interface Ctx {
   root: string;
@@ -16,13 +16,25 @@ export function getDocsConfig(ctx: Ctx): DocsConfig {
 
 export const SLUG_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_SLUG = 50;
-export const TOOL_DIRS = [".agents", ".pi", ".claude", ".cursor", ".codex", ".gemini", ".opencode"];
+export const TOOL_DIRS = [
+  ".agents",
+  ".pi",
+  ".claude",
+  ".cursor",
+  ".codex",
+  ".gemini",
+  ".opencode",
+];
 
-export const activeDir = (ctx: Ctx): string => join(ctx.root, "specs", "changes", "active");
-export const archivedDir = (ctx: Ctx): string => join(ctx.root, "specs", "changes", "archived");
-export const changeDir = (ctx: Ctx, slug: string): string => join(activeDir(ctx), slug);
+export const activeDir = (ctx: Ctx): string =>
+  join(ctx.root, "specs", "changes", "active");
+export const archivedDir = (ctx: Ctx): string =>
+  join(ctx.root, "specs", "changes", "archived");
+export const changeDir = (ctx: Ctx, slug: string): string =>
+  join(activeDir(ctx), slug);
 /** Path relative to the repo root with `/`, for tasks-axi `--file` (run from the root). */
-export const tasksRel = (slug: string): string => `specs/changes/active/${slug}/tasks.md`;
+export const tasksRel = (slug: string): string =>
+  `specs/changes/active/${slug}/tasks.md`;
 
 export function checkSlug(slug: string): void {
   if (!SLUG_RE.test(slug) || slug.length > MAX_SLUG) {
@@ -35,10 +47,18 @@ export function checkSlug(slug: string): void {
 export function requireChange(ctx: Ctx, slug: string): string {
   const dir = changeDir(ctx, slug);
   if (!existsSync(dir)) {
-    const known = existsSync(activeDir(ctx)) ? readdirSync(activeDir(ctx)).sort() : [];
-    throw new AxiError(`change "${slug}" not found in specs/changes/active/`, "NOT_FOUND", [
-      known.length > 0 ? `Active changes: ${known.join(", ")}` : "No active changes. Create one with `change-axi new <slug> \"<title>\"`",
-    ]);
+    const known = existsSync(activeDir(ctx))
+      ? readdirSync(activeDir(ctx)).sort()
+      : [];
+    throw new AxiError(
+      `change "${slug}" not found in specs/changes/active/`,
+      "NOT_FOUND",
+      [
+        known.length > 0
+          ? `Active changes: ${known.join(", ")}`
+          : 'No active changes. Create one with `change-axi new <slug> "<title>"`',
+      ],
+    );
   }
   return dir;
 }
@@ -68,7 +88,10 @@ export interface BacklogItemInfo {
 }
 
 /** One backlog.md task via `tasks-axi show`, or undefined when absent or the file is missing. */
-export function getBacklogItem(ctx: Ctx, slug: string): BacklogItemInfo | undefined {
+export function getBacklogItem(
+  ctx: Ctx,
+  slug: string,
+): BacklogItemInfo | undefined {
   if (!existsSync(join(ctx.root, "backlog.md"))) return undefined;
   let out: string;
   try {
@@ -91,7 +114,8 @@ export function getBacklogItem(ctx: Ctx, slug: string): BacklogItemInfo | undefi
     f[m[1] as string] = v;
   }
   if (f["id"] !== slug) return undefined;
-  const dash = (v: string | undefined): string | undefined => (v === undefined || v === "-" || v === "" ? undefined : v);
+  const dash = (v: string | undefined): string | undefined =>
+    v === undefined || v === "-" || v === "" ? undefined : v;
   const bb = f["blocked_by"] ?? "none";
   return {
     slug,
@@ -106,14 +130,29 @@ export function getBacklogItem(ctx: Ctx, slug: string): BacklogItemInfo | undefi
 }
 
 /** Resolve a change slug: active first, then archived/<date>-<slug>, then backlog-only. */
-export function resolveChange(ctx: Ctx, slug: string): ResolvedChange | undefined {
-  if (existsSync(changeDir(ctx, slug))) return { slug, state: "active", dir: changeDir(ctx, slug), rel: `specs/changes/active/${slug}` };
+export function resolveChange(
+  ctx: Ctx,
+  slug: string,
+): ResolvedChange | undefined {
+  if (existsSync(changeDir(ctx, slug)))
+    return {
+      slug,
+      state: "active",
+      dir: changeDir(ctx, slug),
+      rel: `specs/changes/active/${slug}`,
+    };
   if (existsSync(archivedDir(ctx))) {
     const hit = readdirSync(archivedDir(ctx))
       .filter((d) => /^\d{4}-\d{2}-\d{2}-/.test(d) && d.slice(11) === slug)
       .sort()
       .pop();
-    if (hit) return { slug, state: "archived", dir: join(archivedDir(ctx), hit), rel: `specs/changes/archived/${hit}` };
+    if (hit)
+      return {
+        slug,
+        state: "archived",
+        dir: join(archivedDir(ctx), hit),
+        rel: `specs/changes/archived/${hit}`,
+      };
   }
   const item = getBacklogItem(ctx, slug);
   if (item) return { slug, state: "backlog", kind: item.kind };
@@ -132,16 +171,27 @@ export function backlogSlugs(ctx: Ctx): Set<string> {
 }
 
 /** Read-only lookup: active or archived change dir. Backlog-only has no files. */
-export function requireReadable(ctx: Ctx, slug: string): ResolvedChange & { dir: string; rel: string } {
+export function requireReadable(
+  ctx: Ctx,
+  slug: string,
+): ResolvedChange & { dir: string; rel: string } {
   const r = resolveChange(ctx, slug);
-  if (r?.dir && r.rel) return r as ResolvedChange & { dir: string; rel: string };
-  if (r) throw new AxiError(`change "${slug}" is only in backlog.md (no plan files yet)`, "NOT_FOUND", [`Run \`change-axi where ${slug}\``]);
+  if (r?.dir && r.rel)
+    return r as ResolvedChange & { dir: string; rel: string };
+  if (r)
+    throw new AxiError(
+      `change "${slug}" is only in backlog.md (no plan files yet)`,
+      "NOT_FOUND",
+      [`Run \`change-axi where ${slug}\``],
+    );
   requireChange(ctx, slug);
   throw new AxiError(`change "${slug}" not found`, "NOT_FOUND");
 }
 
 export function stepFiles(dir: string): string[] {
-  return readdirSync(dir).filter((f) => /^\d{2,}-.+\.md$/.test(f)).sort();
+  return readdirSync(dir)
+    .filter((f) => /^\d{2,}-.+\.md$/.test(f))
+    .sort();
 }
 
 /** `proposal`, `01`, `01-schema` or `01-schema.md` -> file name inside the change dir. */
@@ -149,7 +199,9 @@ export function resolveDoc(dir: string, which: string): string {
   if (which === "proposal" || which === "proposal.md") return "proposal.md";
   const steps = stepFiles(dir);
   const stem = which.replace(/\.md$/, "");
-  const hit = steps.find((f) => f === `${stem}.md`) ?? steps.filter((f) => f.startsWith(`${stem}-`));
+  const hit =
+    steps.find((f) => f === `${stem}.md`) ??
+    steps.filter((f) => f.startsWith(`${stem}-`));
   if (typeof hit === "string") return hit;
   if (Array.isArray(hit) && hit.length === 1) return hit[0] as string;
   throw new AxiError(`no doc "${which}" in ${dir}`, "NOT_FOUND", [

@@ -23,12 +23,24 @@ afterEach(() => {
 
 describe("commitStyle", () => {
   it("defaults", () => {
-    expect(commitStyle(dir)).toEqual({ type: "chore", planType: "docs", scope: "plan", trailer: "Change" });
+    expect(commitStyle(dir)).toEqual({
+      type: "chore",
+      planType: "docs",
+      scope: "plan",
+      trailer: "Change",
+    });
   });
 
   it("overrides, including empty scope and trailer", () => {
-    cfg('[commit]\ntype = "build"\nplan_type = "feat"\nscope = ""\ntrailer = ""\n');
-    expect(commitStyle(dir)).toEqual({ type: "build", planType: "feat", scope: "", trailer: "" });
+    cfg(
+      '[commit]\ntype = "build"\nplan_type = "feat"\nscope = ""\ntrailer = ""\n',
+    );
+    expect(commitStyle(dir)).toEqual({
+      type: "build",
+      planType: "feat",
+      scope: "",
+      trailer: "",
+    });
   });
 
   it.each([
@@ -51,7 +63,9 @@ describe("commitStyle", () => {
     const slug = "long-slug-name-something-".repeat(5);
     const header = commitHeader("chore", "plan", `start ${slug}`, slug);
     expect(header).toHaveLength(100);
-    expect(header).toMatch(/^chore\(plan\): start long-slug-name-something-.*\.\.\.$/);
+    expect(header).toMatch(
+      /^chore\(plan\): start long-slug-name-something-.*\.\.\.$/,
+    );
     expect(header).not.toContain(slug);
   });
 
@@ -63,7 +77,8 @@ describe("commitStyle", () => {
 
   it("commits without parens or trailer when configured", () => {
     cfg('[commit]\nscope = ""\ntrailer = ""\n');
-    const g = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+    const g = (...a: string[]): string =>
+      execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
     g("init", "-q", "-b", "main");
     g("config", "user.email", "t@t");
     g("config", "user.name", "t");
@@ -74,7 +89,8 @@ describe("commitStyle", () => {
   });
 
   it("commits a shortened header and keeps the full slug in the trailer", () => {
-    const g = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+    const g = (...a: string[]): string =>
+      execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
     g("init", "-q", "-b", "main");
     g("config", "user.email", "t@t");
     g("config", "user.name", "t");

@@ -4,9 +4,15 @@
   "description": "AXI CLI for change plans (specs/changes): scaffold proposal and steps, write sections, task graph checks",
   "license": "MIT",
   "type": "module",
-  "bin": { "change-axi": "dist/bin/change-axi.js" },
-  "files": ["dist/**/*.js"],
-  "engines": { "node": ">=20" },
+  "bin": {
+    "change-axi": "dist/bin/change-axi.js"
+  },
+  "files": [
+    "dist/**/*.js"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "dev": "tsc -p tsconfig.json && node dist/bin/change-axi.js",

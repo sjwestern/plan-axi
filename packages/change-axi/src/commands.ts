@@ -1,58 +1,103 @@
-import { closeHerdrTabOnExit, inHerdrTab, renameHerdrTab } from "./herdr-tab.js";
-import { existsSync, mkdirSync, readSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { flagBool, flagStr, parseArgs, requireSingleLine, type CmdSpec } from "docs-axi/lib/args";
+import {
+  type CmdSpec,
+  flagBool,
+  flagStr,
+  parseArgs,
+  requireSingleLine,
+} from "docs-axi/lib/args";
 import { readBodyInput } from "docs-axi/lib/body";
+import { renderSection, sectionsTable } from "docs-axi/lib/commands/sections";
 import { applyEol, writeText } from "docs-axi/lib/fsutil";
 import { editSection, splitDoc } from "docs-axi/lib/sectionedit";
-import { renderSection, sectionsTable } from "docs-axi/lib/commands/sections";
 import type { AxiStructuredOutput } from "docs-axi/lib/types";
-import { checkKind, deriveSlug, isUnplannedKind, listUnplanned, slugTaken, UNPLANNED_KINDS } from "./backlog.js";
+import {
+  buildCommand,
+  buildProfileCommand,
+  PI_THINKING_FALLBACK,
+  resolveAgent,
+  runAgent,
+} from "./agent.js";
 import { archiveChange } from "./archive.js";
-import { claim } from "./claim.js";
-import { commitPlan } from "./commitplan.js";
-import { done } from "./done.js";
-import { loadGuidance } from "./guidance.js";
-import { PI_THINKING_FALLBACK } from "./agent.js";
-import { readPlanConfig } from "./planconfig.js";
-import { buildCommand, buildProfileCommand, resolveAgent, runAgent } from "./agent.js";
-import { preflightProfile } from "./preflight.js";
-import { finishChange } from "./finish.js";
-import { git } from "./git.js";
-import { applySetup, hasSetupBlock, removeSetup } from "./setup.js";
-import { listEnterable } from "./enter-list.js";
-import { leaseRepos, leaseWorktree, startChange, type RepoWorktree } from "./start.js";
-import { readRepoConfigs } from "./planconfig.js";
-import { repoStateRows, repoStates } from "./repostate.js";
-import { changeHome, currentChangeSlug, whereAmI } from "./home.js";
-import { checkChange, computeWaves } from "./check.js";
+import {
+  checkKind,
+  deriveSlug,
+  isUnplannedKind,
+  listUnplanned,
+  slugTaken,
+  UNPLANNED_KINDS,
+} from "./backlog.js";
 import {
   activeDir,
   archivedDir,
+  type BacklogItemInfo,
+  type Ctx,
   changeDir,
   checkSlug,
   getBacklogItem,
+  getDocsConfig,
   headerLine,
+  parseRepos,
   readLf,
   requireChange,
   requireReadable,
   resolveChange,
   resolveDoc,
-  parseRepos,
+  SLUG_RE,
   splitList,
   splitOwnsRepo,
   stepFiles,
   tasksRel,
-  SLUG_RE,
-  getDocsConfig,
-  type BacklogItemInfo,
-  type Ctx,
 } from "./change.js";
-import { PROPOSAL_HEADER_LINES, STEP_HEADER_LINES, STEP_SECTIONS, proposalSections, proposalSkeleton, stepSkeleton, TIERS, tierProfile } from "./spec.js";
+import { checkChange, computeWaves } from "./check.js";
+import { claim } from "./claim.js";
+import { commitPlan } from "./commitplan.js";
+import { done } from "./done.js";
+import { listEnterable } from "./enter-list.js";
+import { finishChange } from "./finish.js";
+import { git } from "./git.js";
+import { loadGuidance } from "./guidance.js";
+import {
+  closeHerdrTabOnExit,
+  inHerdrTab,
+  renameHerdrTab,
+} from "./herdr-tab.js";
+import { changeHome, currentChangeSlug, whereAmI } from "./home.js";
+import { readPlanConfig, readRepoConfigs } from "./planconfig.js";
+import { preflightProfile } from "./preflight.js";
+import { repoStateRows, repoStates } from "./repostate.js";
+import { applySetup, hasSetupBlock, removeSetup } from "./setup.js";
+import {
+  PROPOSAL_HEADER_LINES,
+  proposalSections,
+  proposalSkeleton,
+  STEP_HEADER_LINES,
+  STEP_SECTIONS,
+  stepSkeleton,
+  TIERS,
+  tierProfile,
+} from "./spec.js";
+import {
+  leaseRepos,
+  leaseWorktree,
+  type RepoWorktree,
+  startChange,
+} from "./start.js";
 import { listTasks, runTasks } from "./tasks.js";
 
-const guideRows = (list: { name: string; guide: string }[]): Record<string, string>[] => list.map((s) => ({ section: s.name, guide: s.guide }));
+const guideRows = (
+  list: { name: string; guide: string }[],
+): Record<string, string>[] =>
+  list.map((s) => ({ section: s.name, guide: s.guide }));
 
 // ---------------------------------------------------------------- home
 
@@ -60,16 +105,45 @@ export function homeCommand(ctx: Ctx): AxiStructuredOutput {
   const current = currentChangeSlug(ctx);
   if (current) return changeHome(ctx, current);
   const dir = activeDir(ctx);
-  const slugs = existsSync(dir) ? readdirSync(dir).filter((f) => existsSync(join(dir, f, "proposal.md")) || existsSync(join(dir, f, "tasks.md"))).sort() : [];
+  const slugs = existsSync(dir)
+    ? readdirSync(dir)
+        .filter(
+          (f) =>
+            existsSync(join(dir, f, "proposal.md")) ||
+            existsSync(join(dir, f, "tasks.md")),
+        )
+        .sort()
+    : [];
   if (slugs.length === 0) {
-    return { ...whereAmI(ctx), changes: "0 active changes", help: ['Run `change-axi new <slug> "<title>"` to start a plan', "Run `change-axi spec proposal` for the required sections"] };
+    return {
+      ...whereAmI(ctx),
+      changes: "0 active changes",
+      help: [
+        'Run `change-axi new <slug> "<title>"` to start a plan',
+        "Run `change-axi spec proposal` for the required sections",
+      ],
+    };
   }
   const rows = slugs.map((slug) => {
-    const tasks = existsSync(join(dir, slug, "tasks.md")) ? listTasks(ctx.root, tasksRel(slug)) : [];
+    const tasks = existsSync(join(dir, slug, "tasks.md"))
+      ? listTasks(ctx.root, tasksRel(slug))
+      : [];
     const done = tasks.filter((t) => t.state === "done").length;
-    return { slug, steps: tasks.length, done, in_flight: tasks.filter((t) => t.state === "in_flight").length };
+    return {
+      slug,
+      steps: tasks.length,
+      done,
+      in_flight: tasks.filter((t) => t.state === "in_flight").length,
+    };
   });
-  return { ...whereAmI(ctx), changes: rows, help: ["Run `change-axi status <slug>` for the step graph", "Run `change-axi check <slug>` to validate a plan"] };
+  return {
+    ...whereAmI(ctx),
+    changes: rows,
+    help: [
+      "Run `change-axi status <slug>` for the step graph",
+      "Run `change-axi check <slug>` to validate a plan",
+    ],
+  };
 }
 
 // ---------------------------------------------------------------- spec
@@ -92,16 +166,34 @@ export function specCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(SPEC_SPEC, args);
   const which = p.pos[0];
   const sections = proposalSections(getDocsConfig(ctx).layout);
-  if (which === "proposal") return { header: guideRows(PROPOSAL_HEADER_LINES), proposal: guideRows(sections), help: ['Fill with `change-axi write <slug> proposal --section "<name>" --body "..."`'] };
+  if (which === "proposal")
+    return {
+      header: guideRows(PROPOSAL_HEADER_LINES),
+      proposal: guideRows(sections),
+      help: [
+        'Fill with `change-axi write <slug> proposal --section "<name>" --body "..."`',
+      ],
+    };
   if (which === "step") {
     return {
       header: guideRows(STEP_HEADER_LINES),
       step: guideRows(STEP_SECTIONS),
-      help: ["Set Owns/Docs with `change-axi step set <slug> <step> --owns a,b --docs x`", 'Fill sections with `change-axi write <slug> <step> --section "<name>"`'],
+      help: [
+        "Set Owns/Docs with `change-axi step set <slug> <step> --owns a,b --docs x`",
+        'Fill sections with `change-axi write <slug> <step> --section "<name>"`',
+      ],
     };
   }
-  if (which !== undefined) throw new AxiError(`unknown kind ${which}`, "VALIDATION_ERROR", ["Kinds: proposal, step"]);
-  return { proposalHeader: guideRows(PROPOSAL_HEADER_LINES), proposal: guideRows(sections), header: guideRows(STEP_HEADER_LINES), step: guideRows(STEP_SECTIONS) };
+  if (which !== undefined)
+    throw new AxiError(`unknown kind ${which}`, "VALIDATION_ERROR", [
+      "Kinds: proposal, step",
+    ]);
+  return {
+    proposalHeader: guideRows(PROPOSAL_HEADER_LINES),
+    proposal: guideRows(sections),
+    header: guideRows(STEP_HEADER_LINES),
+    step: guideRows(STEP_SECTIONS),
+  };
 }
 
 // ---------------------------------------------------------------- new
@@ -111,7 +203,8 @@ export const NEW_SPEC: CmdSpec = {
   flags: { "--from": "string", "--repos": "string" },
   min: 1,
   max: 2,
-  usage: 'change-axi new <slug> ["<title>"] [--from <old-slug>] [--repos a@base,b]',
+  usage:
+    'change-axi new <slug> ["<title>"] [--from <old-slug>] [--repos a@base,b]',
   help: `usage: change-axi new <slug> ["<title>"] [--from <old-slug>] [--repos a@base,b]
 Create specs/changes/active/<slug>/proposal.md (empty required sections), ensure .tasks.toml, and queue the change in backlog.md.
 slug: kebab-case, verb first, max 50 chars. Must not be active, archived, or already a planned change in the backlog.
@@ -154,18 +247,29 @@ examples:
 export function normalizeRepos(ctx: Ctx, value: string): string {
   if (value.trim().toLowerCase() === "none") return "";
   const refs = parseRepos(`Repos: ${value}\n`);
-  if (refs.length === 0) throw new AxiError("--repos needs at least one name", "VALIDATION_ERROR", ["Use name@base,name or `none` to clear"]);
+  if (refs.length === 0)
+    throw new AxiError("--repos needs at least one name", "VALIDATION_ERROR", [
+      "Use name@base,name or `none` to clear",
+    ]);
   const configured = readRepoConfigs(ctx.root).map((r) => r.name);
   const seen = new Set<string>();
   for (const r of refs) {
-    if (!/^[A-Za-z0-9][A-Za-z0-9_-]+$/.test(r.name)) throw new AxiError(`bad repo name "${r.name}"`, "VALIDATION_ERROR", ["Names: letters, digits, - and _ (2+ chars)"]);
-    if (seen.has(r.name)) throw new AxiError(`repo "${r.name}" listed twice`, "VALIDATION_ERROR");
+    if (!/^[A-Za-z0-9][A-Za-z0-9_-]+$/.test(r.name))
+      throw new AxiError(`bad repo name "${r.name}"`, "VALIDATION_ERROR", [
+        "Names: letters, digits, - and _ (2+ chars)",
+      ]);
+    if (seen.has(r.name))
+      throw new AxiError(`repo "${r.name}" listed twice`, "VALIDATION_ERROR");
     seen.add(r.name);
     if (!configured.includes(r.name)) {
-      throw new AxiError(`no [repos.${r.name}] in .plan-axi.toml`, "VALIDATION_ERROR", [
-        `Define it: [repos.${r.name}] path = "~/path/to/repo"`,
-        `Configured: ${configured.join(", ") || "(none)"}`,
-      ]);
+      throw new AxiError(
+        `no [repos.${r.name}] in .plan-axi.toml`,
+        "VALIDATION_ERROR",
+        [
+          `Define it: [repos.${r.name}] path = "~/path/to/repo"`,
+          `Configured: ${configured.join(", ") || "(none)"}`,
+        ],
+      );
     }
   }
   return refs.map((r) => (r.base ? `${r.name}@${r.base}` : r.name)).join(", ");
@@ -182,10 +286,16 @@ export function withReposHeader(text: string, value: string): string {
 export function proposalCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(PROPOSAL_SPEC, args);
   const [sub, slug] = p.pos as [string, string];
-  if (sub !== "set") throw new AxiError(`unknown proposal command ${sub}`, "VALIDATION_ERROR", ["Use `proposal set`"]);
+  if (sub !== "set")
+    throw new AxiError(`unknown proposal command ${sub}`, "VALIDATION_ERROR", [
+      "Use `proposal set`",
+    ]);
   const dir = requireChange(ctx, slug);
   const repos = flagStr(p, "--repos");
-  if (repos === undefined) throw new AxiError("nothing to set", "VALIDATION_ERROR", [`usage: ${PROPOSAL_SPEC.usage}`]);
+  if (repos === undefined)
+    throw new AxiError("nothing to set", "VALIDATION_ERROR", [
+      `usage: ${PROPOSAL_SPEC.usage}`,
+    ]);
   const value = normalizeRepos(ctx, repos);
   const keep = new Set(parseRepos(`Repos: ${value}\n`).map((r) => r.name));
   for (const f of stepFiles(dir)) {
@@ -203,12 +313,17 @@ export function proposalCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const raw = readLf(abs);
   const text = withReposHeader(raw, value);
   if (text !== raw) writeText(abs, applyEol(text, "\n"));
-  return { proposal: `proposal.md ${text !== raw ? "updated" : "unchanged (no-op)"}`, repos: value === "" ? "-" : value };
+  return {
+    proposal: `proposal.md ${text !== raw ? "updated" : "unchanged (no-op)"}`,
+    repos: value === "" ? "-" : value,
+  };
 }
 
 function seedWhy(skeleton: string, body: string): string {
   const text = body.trim();
-  return text === "" ? skeleton : skeleton.replace("## Why\n", `## Why\n\n${text}\n`);
+  return text === ""
+    ? skeleton
+    : skeleton.replace("## Why\n", `## Why\n\n${text}\n`);
 }
 
 function tryRun(ctx: Ctx, args: string[]): void {
@@ -222,41 +337,69 @@ function tryRun(ctx: Ctx, args: string[]): void {
 export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(NEW_SPEC, args);
   const slug = p.pos[0] as string;
-  const titleArg = p.pos[1] === undefined ? undefined : requireSingleLine("title", p.pos[1]);
+  const titleArg =
+    p.pos[1] === undefined ? undefined : requireSingleLine("title", p.pos[1]);
   const from = flagStr(p, "--from");
   const reposArg = flagStr(p, "--repos");
-  const reposValue = reposArg === undefined ? "" : normalizeRepos(ctx, reposArg);
+  const reposValue =
+    reposArg === undefined ? "" : normalizeRepos(ctx, reposArg);
   checkSlug(slug);
   const dir = changeDir(ctx, slug);
   const taken = resolveChange(ctx, slug);
-  const adopt = from === undefined && taken?.state === "backlog" && taken.kind !== undefined && isUnplannedKind(taken.kind);
+  const adopt =
+    from === undefined &&
+    taken?.state === "backlog" &&
+    taken.kind !== undefined &&
+    isUnplannedKind(taken.kind);
   if (taken && !adopt) {
     const where = slugTaken(ctx, slug) as string;
-    throw new AxiError(`slug "${slug}" is taken (${where})`, "VALIDATION_ERROR", [
-      "Slugs are never reused. Pick a more specific name, e.g. add a scope or qualifier (`" + slug + "-<scope>`)",
-      `Inspect the existing one with \`change-axi where ${slug}\``,
-    ]);
+    throw new AxiError(
+      `slug "${slug}" is taken (${where})`,
+      "VALIDATION_ERROR",
+      [
+        "Slugs are never reused. Pick a more specific name, e.g. add a scope or qualifier (`" +
+          slug +
+          "-<scope>`)",
+        `Inspect the existing one with \`change-axi where ${slug}\``,
+      ],
+    );
   }
   let source: BacklogItemInfo | undefined;
   if (from !== undefined) {
     checkSlug(from);
     source = getBacklogItem(ctx, from);
-    if (!source || !isUnplannedKind(source.kind) || resolveChange(ctx, from)?.rel) {
-      throw new AxiError(`--from "${from}" is not an unplanned backlog item`, "VALIDATION_ERROR", [
-        "Only items from `change-axi idea` (kind idea|bug|chore) can be renamed this way",
-        "Run `change-axi backlog` to list them",
-      ]);
+    if (
+      !source ||
+      !isUnplannedKind(source.kind) ||
+      resolveChange(ctx, from)?.rel
+    ) {
+      throw new AxiError(
+        `--from "${from}" is not an unplanned backlog item`,
+        "VALIDATION_ERROR",
+        [
+          "Only items from `change-axi idea` (kind idea|bug|chore) can be renamed this way",
+          "Run `change-axi backlog` to list them",
+        ],
+      );
     }
   } else if (adopt) {
     source = getBacklogItem(ctx, slug);
   }
   const title = titleArg ?? source?.title;
   if (title === undefined || title === "") {
-    throw new AxiError("title is required", "VALIDATION_ERROR", [`usage: ${NEW_SPEC.usage}`]);
+    throw new AxiError("title is required", "VALIDATION_ERROR", [
+      `usage: ${NEW_SPEC.usage}`,
+    ]);
   }
   mkdirSync(dir, { recursive: true });
   try {
-    writeText(join(dir, "proposal.md"), withReposHeader(seedWhy(proposalSkeleton(title), source?.body ?? ""), reposValue));
+    writeText(
+      join(dir, "proposal.md"),
+      withReposHeader(
+        seedWhy(proposalSkeleton(title), source?.body ?? ""),
+        reposValue,
+      ),
+    );
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
     throw e;
@@ -271,14 +414,29 @@ export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   try {
     if (from !== undefined && source) {
       runTasks(ctx.root, [
-        "add", slug, title, "--kind", "change",
+        "add",
+        slug,
+        title,
+        "--kind",
+        "change",
         ...(source.repo !== undefined ? ["--repo", source.repo] : []),
-        ...(source.priority !== undefined ? ["--priority", source.priority] : []),
+        ...(source.priority !== undefined
+          ? ["--priority", source.priority]
+          : []),
         ...(source.body !== "" ? ["--body", source.body] : []),
-        "--file", "backlog.md",
+        "--file",
+        "backlog.md",
       ]);
       try {
-        for (const b of source.blockedBy) runTasks(ctx.root, ["block", slug, "--by", b, "--file", "backlog.md"]);
+        for (const b of source.blockedBy)
+          runTasks(ctx.root, [
+            "block",
+            slug,
+            "--by",
+            b,
+            "--file",
+            "backlog.md",
+          ]);
         runTasks(ctx.root, ["rm", from, "--file", "backlog.md"]);
       } catch (e) {
         tryRun(ctx, ["rm", slug, "--file", "backlog.md"]);
@@ -286,9 +444,25 @@ export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
       }
       carried = source.blockedBy;
     } else if (adopt) {
-      runTasks(ctx.root, ["update", slug, "--kind", "change", ...(titleArg !== undefined ? ["--title", titleArg] : []), "--file", "backlog.md"]);
+      runTasks(ctx.root, [
+        "update",
+        slug,
+        "--kind",
+        "change",
+        ...(titleArg !== undefined ? ["--title", titleArg] : []),
+        "--file",
+        "backlog.md",
+      ]);
     } else {
-      runTasks(ctx.root, ["add", slug, title, "--kind", "change", "--file", "backlog.md"]);
+      runTasks(ctx.root, [
+        "add",
+        slug,
+        title,
+        "--kind",
+        "change",
+        "--file",
+        "backlog.md",
+      ]);
     }
   } catch (e) {
     rmSync(dir, { recursive: true, force: true });
@@ -296,7 +470,12 @@ export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   }
   return {
     created: `specs/changes/active/${slug}/proposal.md`,
-    backlog: from !== undefined ? `${slug} queued (renamed from ${from})` : adopt ? `${slug} adopted (was ${source?.kind})` : `${slug} queued`,
+    backlog:
+      from !== undefined
+        ? `${slug} queued (renamed from ${from})`
+        : adopt
+          ? `${slug} adopted (was ${source?.kind})`
+          : `${slug} queued`,
     ...(carried.length > 0 ? { blocked_by: carried.join(",") } : {}),
     tasks_toml: tomlNote,
     sections: guideRows(proposalSections(getDocsConfig(ctx).layout)),
@@ -311,10 +490,17 @@ export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 
 export const IDEA_SPEC: CmdSpec = {
   name: "idea",
-  flags: { "--kind": "string", "--slug": "string", "--body": "string", "--priority": "string", "--repo": "string" },
+  flags: {
+    "--kind": "string",
+    "--slug": "string",
+    "--body": "string",
+    "--priority": "string",
+    "--repo": "string",
+  },
   min: 1,
   max: 1,
-  usage: 'change-axi idea "<one-liner>" [--kind idea|bug|chore] [--slug <s>] [--body <text>] [--priority 0-4] [--repo <name>]',
+  usage:
+    'change-axi idea "<one-liner>" [--kind idea|bug|chore] [--slug <s>] [--body <text>] [--priority 0-4] [--repo <name>]',
   help: `usage: change-axi idea "<one-liner>" [--kind idea|bug|chore] [--slug <s>] [--body <text>] [--priority 0-4] [--repo <name>]
 Capture an unplanned item in backlog.md (no plan files). Kind defaults to idea; priority 0 is highest.
 The slug is derived from the one-liner unless --slug is given. Slugs are never reused (active, archived, or any backlog item).
@@ -332,26 +518,47 @@ export function ideaCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const slug = flagStr(p, "--slug") ?? deriveSlug(title);
   checkSlug(slug);
   const prio = flagStr(p, "--priority");
-  if (prio !== undefined && !/^[0-4]$/.test(prio)) throw new AxiError(`bad priority "${prio}"`, "VALIDATION_ERROR", ["Use 0-4 (0 is highest)"]);
+  if (prio !== undefined && !/^[0-4]$/.test(prio))
+    throw new AxiError(`bad priority "${prio}"`, "VALIDATION_ERROR", [
+      "Use 0-4 (0 is highest)",
+    ]);
   const where = slugTaken(ctx, slug);
   if (where !== undefined) {
-    throw new AxiError(`slug "${slug}" is taken (${where})`, "VALIDATION_ERROR", [
-      `Pick another with \`--slug ${slug}-<scope>\``,
-      `Inspect the existing one with \`change-axi where ${slug}\``,
-    ]);
+    throw new AxiError(
+      `slug "${slug}" is taken (${where})`,
+      "VALIDATION_ERROR",
+      [
+        `Pick another with \`--slug ${slug}-<scope>\``,
+        `Inspect the existing one with \`change-axi where ${slug}\``,
+      ],
+    );
   }
   const repo = flagStr(p, "--repo");
   const body = flagStr(p, "--body");
   const toml = join(ctx.root, ".tasks.toml");
   if (!existsSync(toml)) writeFileSync(toml, "[markdown]\ndone_keep = 1000\n");
   runTasks(ctx.root, [
-    "add", slug, title, "--kind", kind,
+    "add",
+    slug,
+    title,
+    "--kind",
+    kind,
     ...(repo !== undefined ? ["--repo", repo] : []),
     ...(prio !== undefined ? ["--priority", prio] : []),
     ...(body !== undefined ? ["--body", body] : []),
-    "--file", "backlog.md",
+    "--file",
+    "backlog.md",
   ]);
-  return { idea: `${slug} queued`, kind, ...(prio !== undefined ? { priority: Number(prio) } : {}), ...(repo !== undefined ? { repo } : {}), help: ["Run `change-axi backlog` to list unplanned items", `Plan it later with plan-propose (slug ${slug})`] };
+  return {
+    idea: `${slug} queued`,
+    kind,
+    ...(prio !== undefined ? { priority: Number(prio) } : {}),
+    ...(repo !== undefined ? { repo } : {}),
+    help: [
+      "Run `change-axi backlog` to list unplanned items",
+      `Plan it later with plan-propose (slug ${slug})`,
+    ],
+  };
 }
 
 export const BACKLOG_SPEC: CmdSpec = {
@@ -370,9 +577,19 @@ examples:
 export function backlogCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   parseArgs(BACKLOG_SPEC, args);
   const items = listUnplanned(ctx);
-  if (items.length === 0) return { backlog: "0 unplanned items", help: ['Capture one with `change-axi idea "<one-liner>"`'] };
+  if (items.length === 0)
+    return {
+      backlog: "0 unplanned items",
+      help: ['Capture one with `change-axi idea "<one-liner>"`'],
+    };
   return {
-    backlog: items.map((i) => ({ slug: i.slug, kind: i.kind, priority: i.priority ?? "-", repo: i.repo || "-", title: i.title })),
+    backlog: items.map((i) => ({
+      slug: i.slug,
+      kind: i.kind,
+      priority: i.priority ?? "-",
+      repo: i.repo || "-",
+      title: i.title,
+    })),
     help: ["Turn an item into a plan with plan-propose (use the slug)"],
   };
 }
@@ -393,7 +610,8 @@ export const STEP_SPEC: CmdSpec = {
   flags: STEP_FLAGS,
   min: 2,
   max: 4,
-  usage: 'change-axi step add <slug> "<title>" --owns a,b [--docs x,y] [--after id,id] [--name <kebab>] [--tier <t>] | step set <slug> <step> [--owns ..] [--docs ..] [--title ..] [--tier <t|none>]',
+  usage:
+    'change-axi step add <slug> "<title>" --owns a,b [--docs x,y] [--after id,id] [--name <kebab>] [--tier <t>] | step set <slug> <step> [--owns ..] [--docs ..] [--title ..] [--tier <t|none>]',
   help: `usage:
   change-axi step add <slug> "<title>" --owns a,b [--docs x,y] [--after id,id] [--name <kebab>] [--tier <t>]
   change-axi step set <slug> <step> [--owns a,b] [--docs x,y] [--title "<t>"] [--tier <small|standard|deep|none>]
@@ -410,18 +628,28 @@ examples:
 `,
 };
 
-function checkTier(v: string | undefined, allowNone: boolean): string | undefined {
+function checkTier(
+  v: string | undefined,
+  allowNone: boolean,
+): string | undefined {
   if (v === undefined) return undefined;
   const t = v.trim();
   if (allowNone && t === "none") return "none";
   if (!(TIERS as readonly string[]).includes(t)) {
-    throw new AxiError(`bad tier "${t}"`, "VALIDATION_ERROR", [`--tier: ${TIERS.join(", ")}${allowNone ? ", none" : ""}`]);
+    throw new AxiError(`bad tier "${t}"`, "VALIDATION_ERROR", [
+      `--tier: ${TIERS.join(", ")}${allowNone ? ", none" : ""}`,
+    ]);
   }
   return t;
 }
 
 function slugName(title: string): string {
-  return title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40).replace(/-+$/, "");
+  return title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40)
+    .replace(/-+$/, "");
 }
 
 export function stepCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
@@ -430,39 +658,77 @@ export function stepCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const dir = requireChange(ctx, slug);
   if (sub === "add") return stepAdd(ctx, dir, slug, p.pos[2], p);
   if (sub === "set") return stepSet(ctx, dir, slug, p.pos[2], p);
-  throw new AxiError(`unknown step command ${sub}`, "VALIDATION_ERROR", ["Use `step add` or `step set`"]);
+  throw new AxiError(`unknown step command ${sub}`, "VALIDATION_ERROR", [
+    "Use `step add` or `step set`",
+  ]);
 }
 
 /** Resolve an exact step id or a numeric/name prefix (`01` -> `01-name`). */
-export function resolveStepId(known: string[], id: string, ctxMsg = ""): string {
+export function resolveStepId(
+  known: string[],
+  id: string,
+  ctxMsg = "",
+): string {
   if (known.includes(id)) return id;
   const hits = known.filter((k) => k.startsWith(`${id}-`)).sort();
   if (hits.length === 1) return hits[0] as string;
-  if (hits.length > 1) throw new AxiError(`${ctxMsg}"${id}" is ambiguous`, "VALIDATION_ERROR", [`Matches: ${hits.join(", ")}`]);
-  throw new AxiError(`${ctxMsg}no step "${id}"`, "NOT_FOUND", [`Steps: ${[...known].sort().join(", ") || "(none)"}`]);
+  if (hits.length > 1)
+    throw new AxiError(`${ctxMsg}"${id}" is ambiguous`, "VALIDATION_ERROR", [
+      `Matches: ${hits.join(", ")}`,
+    ]);
+  throw new AxiError(`${ctxMsg}no step "${id}"`, "NOT_FOUND", [
+    `Steps: ${[...known].sort().join(", ") || "(none)"}`,
+  ]);
 }
 
-function stepAdd(ctx: Ctx, dir: string, slug: string, titleArg: string | undefined, p: ReturnType<typeof parseArgs>): AxiStructuredOutput {
-  if (titleArg === undefined) throw new AxiError("step add needs a title", "VALIDATION_ERROR", [`usage: ${STEP_SPEC.usage}`]);
+function stepAdd(
+  ctx: Ctx,
+  dir: string,
+  slug: string,
+  titleArg: string | undefined,
+  p: ReturnType<typeof parseArgs>,
+): AxiStructuredOutput {
+  if (titleArg === undefined)
+    throw new AxiError("step add needs a title", "VALIDATION_ERROR", [
+      `usage: ${STEP_SPEC.usage}`,
+    ]);
   const title = requireSingleLine("title", titleArg);
   const owns = splitList(flagStr(p, "--owns"));
-  if (owns.length === 0) throw new AxiError("--owns is required", "VALIDATION_ERROR", ["Paths the step edits, e.g. --owns src/auth/,tests/auth/"]);
+  if (owns.length === 0)
+    throw new AxiError("--owns is required", "VALIDATION_ERROR", [
+      "Paths the step edits, e.g. --owns src/auth/,tests/auth/",
+    ]);
   const docs = splitList(flagStr(p, "--docs"));
   const tier = checkTier(flagStr(p, "--tier"), false);
   const name = flagStr(p, "--name") ?? slugName(title);
-  if (!SLUG_RE.test(name)) throw new AxiError(`bad step name "${name}"`, "VALIDATION_ERROR", ["kebab-case, from --name or the title"]);
+  if (!SLUG_RE.test(name))
+    throw new AxiError(`bad step name "${name}"`, "VALIDATION_ERROR", [
+      "kebab-case, from --name or the title",
+    ]);
   const existing = stepFiles(dir);
-  const next = existing.reduce((m, f) => Math.max(m, Number(f.slice(0, 2))), 0) + 1;
+  const next =
+    existing.reduce((m, f) => Math.max(m, Number(f.slice(0, 2))), 0) + 1;
   const num = String(next).padStart(2, "0");
   const id = `${num}-${name}`;
-  if (next > 99) throw new AxiError("too many steps", "VALIDATION_ERROR", ["Split the change"]);
+  if (next > 99)
+    throw new AxiError("too many steps", "VALIDATION_ERROR", [
+      "Split the change",
+    ]);
   const known = listTasks(ctx.root, tasksRel(slug)).map((t) => t.id);
-  const after = splitList(flagStr(p, "--after")).map((a) => resolveStepId(known, a, "--after: "));
+  const after = splitList(flagStr(p, "--after")).map((a) =>
+    resolveStepId(known, a, "--after: "),
+  );
   const file = join(dir, `${id}.md`);
   writeText(file, stepSkeleton(num, title, owns, docs, tier));
   try {
     runTasks(ctx.root, [
-      "add", id, title, "--file", tasksRel(slug), "--body", `Spec: ${id}.md`,
+      "add",
+      id,
+      title,
+      "--file",
+      tasksRel(slug),
+      "--body",
+      `Spec: ${id}.md`,
       ...after.flatMap((a) => ["--blocked-by", a]),
     ]);
   } catch (e) {
@@ -475,14 +741,27 @@ function stepAdd(ctx: Ctx, dir: string, slug: string, titleArg: string | undefin
     ...(tier ? { tier } : {}),
     blocked_by: after.length > 0 ? after.join(",") : "none",
     sections: guideRows(STEP_SECTIONS),
-    help: [`Fill each with \`change-axi write ${slug} ${id} --section "<name>"\``, `List it in proposal "Steps": \`change-axi append ${slug} proposal --section Steps --body "- \\\`${id}.md\\\` - ${title}"\``],
+    help: [
+      `Fill each with \`change-axi write ${slug} ${id} --section "<name>"\``,
+      `List it in proposal "Steps": \`change-axi append ${slug} proposal --section Steps --body "- \\\`${id}.md\\\` - ${title}"\``,
+    ],
   };
 }
 
-function stepSet(ctx: Ctx, dir: string, slug: string, which: string | undefined, p: ReturnType<typeof parseArgs>): AxiStructuredOutput {
-  if (which === undefined) throw new AxiError("step set needs a step", "VALIDATION_ERROR", [`usage: ${STEP_SPEC.usage}`]);
+function stepSet(
+  ctx: Ctx,
+  dir: string,
+  slug: string,
+  which: string | undefined,
+  p: ReturnType<typeof parseArgs>,
+): AxiStructuredOutput {
+  if (which === undefined)
+    throw new AxiError("step set needs a step", "VALIDATION_ERROR", [
+      `usage: ${STEP_SPEC.usage}`,
+    ]);
   const file = resolveDoc(dir, which);
-  if (file === "proposal.md") throw new AxiError("not a step", "VALIDATION_ERROR");
+  if (file === "proposal.md")
+    throw new AxiError("not a step", "VALIDATION_ERROR");
   const abs = join(dir, file);
   const raw = readLf(abs);
   let text = raw;
@@ -490,21 +769,34 @@ function stepSet(ctx: Ctx, dir: string, slug: string, which: string | undefined,
   const docs = flagStr(p, "--docs");
   const title = flagStr(p, "--title");
   const tier = checkTier(flagStr(p, "--tier"), true);
-  if (owns === undefined && docs === undefined && title === undefined && tier === undefined) throw new AxiError("nothing to set", "VALIDATION_ERROR", [`usage: ${STEP_SPEC.usage}`]);
+  if (
+    owns === undefined &&
+    docs === undefined &&
+    title === undefined &&
+    tier === undefined
+  )
+    throw new AxiError("nothing to set", "VALIDATION_ERROR", [
+      `usage: ${STEP_SPEC.usage}`,
+    ]);
   const setLine = (key: string, value: string): void => {
     const re = new RegExp(`^${key}:.*$`, "m");
-    text = re.test(text) ? text.replace(re, `${key}: ${value}`) : text.replace(/^(# .*\n\n?)/, `$1${key}: ${value}\n`);
+    text = re.test(text)
+      ? text.replace(re, `${key}: ${value}`)
+      : text.replace(/^(# .*\n\n?)/, `$1${key}: ${value}\n`);
   };
   if (owns !== undefined) {
     const list = splitList(owns);
-    if (list.length === 0) throw new AxiError("--owns needs at least one path", "VALIDATION_ERROR");
+    if (list.length === 0)
+      throw new AxiError("--owns needs at least one path", "VALIDATION_ERROR");
     setLine("Owns", list.join(", "));
   }
   if (docs !== undefined) setLine("Docs", splitList(docs).join(", ") || "none");
   if (tier === "none") text = text.replace(/^Tier:.*\n/m, "");
   else if (tier !== undefined) {
-    if (/^Tier:/m.test(text)) text = text.replace(/^Tier:.*$/m, `Tier: ${tier}`);
-    else if (/^Docs:.*$/m.test(text)) text = text.replace(/^(Docs:.*)$/m, `$1\nTier: ${tier}`);
+    if (/^Tier:/m.test(text))
+      text = text.replace(/^Tier:.*$/m, `Tier: ${tier}`);
+    else if (/^Docs:.*$/m.test(text))
+      text = text.replace(/^(Docs:.*)$/m, `$1\nTier: ${tier}`);
     else setLine("Tier", tier);
   }
   if (title !== undefined) {
@@ -513,8 +805,21 @@ function stepSet(ctx: Ctx, dir: string, slug: string, which: string | undefined,
   }
   const changed = text !== raw;
   if (changed) writeText(abs, applyEol(text, "\n"));
-  if (title !== undefined) runTasks(ctx.root, ["update", file.replace(/\.md$/, ""), "--title", title.trim(), "--file", tasksRel(slug)]);
-  return { step: `${file} ${changed || title !== undefined ? "updated" : "unchanged (no-op)"}`, owns: headerLine(text, "Owns") ?? "-", docs: headerLine(text, "Docs") ?? "-", tier: headerLine(text, "Tier") ?? "-" };
+  if (title !== undefined)
+    runTasks(ctx.root, [
+      "update",
+      file.replace(/\.md$/, ""),
+      "--title",
+      title.trim(),
+      "--file",
+      tasksRel(slug),
+    ]);
+  return {
+    step: `${file} ${changed || title !== undefined ? "updated" : "unchanged (no-op)"}`,
+    owns: headerLine(text, "Owns") ?? "-",
+    docs: headerLine(text, "Docs") ?? "-",
+    tier: headerLine(text, "Tier") ?? "-",
+  };
 }
 
 // ---------------------------------------------------------------- dep
@@ -539,25 +844,42 @@ export function depCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   requireChange(ctx, slug);
   const on = splitList(flagStr(p, "--on"));
   const off = splitList(flagStr(p, "--off"));
-  if (on.length + off.length === 0) throw new AxiError("pass --on and/or --off", "VALIDATION_ERROR", [`usage: ${DEP_SPEC.usage}`]);
+  if (on.length + off.length === 0)
+    throw new AxiError("pass --on and/or --off", "VALIDATION_ERROR", [
+      `usage: ${DEP_SPEC.usage}`,
+    ]);
   const file = tasksRel(slug);
   const tasks = listTasks(ctx.root, file);
-  const find = (id: string): string => resolveStepId(tasks.map((t) => t.id), id);
+  const find = (id: string): string =>
+    resolveStepId(
+      tasks.map((t) => t.id),
+      id,
+    );
   const step = find(p.pos[1] as string);
   const onIds = on.map(find);
   const offIds = off.map(find);
-  if (onIds.includes(step)) throw new AxiError("a step cannot depend on itself", "VALIDATION_ERROR");
-  for (const b of onIds) runTasks(ctx.root, ["block", step, "--by", b, "--file", file]);
-  for (const b of offIds) runTasks(ctx.root, ["unblock", step, "--by", b, "--file", file]);
+  if (onIds.includes(step))
+    throw new AxiError("a step cannot depend on itself", "VALIDATION_ERROR");
+  for (const b of onIds)
+    runTasks(ctx.root, ["block", step, "--by", b, "--file", file]);
+  for (const b of offIds)
+    runTasks(ctx.root, ["unblock", step, "--by", b, "--file", file]);
   const now = listTasks(ctx.root, file).filter((t) => t.state !== "done");
   const { cycle } = computeWaves(now);
   if (cycle.length > 0) {
-    for (const b of onIds) runTasks(ctx.root, ["unblock", step, "--by", b, "--file", file]);
-    for (const b of offIds) runTasks(ctx.root, ["block", step, "--by", b, "--file", file]);
-    throw new AxiError(`dependency would create a cycle (${cycle.join(", ")}); reverted`, "VALIDATION_ERROR");
+    for (const b of onIds)
+      runTasks(ctx.root, ["unblock", step, "--by", b, "--file", file]);
+    for (const b of offIds)
+      runTasks(ctx.root, ["block", step, "--by", b, "--file", file]);
+    throw new AxiError(
+      `dependency would create a cycle (${cycle.join(", ")}); reverted`,
+      "VALIDATION_ERROR",
+    );
   }
   const after = now.find((t) => t.id === step);
-  return { dep: `${step} blocked_by ${after && after.blockers.length > 0 ? after.blockers.join(",") : "none"}` };
+  return {
+    dep: `${step} blocked_by ${after && after.blockers.length > 0 ? after.blockers.join(",") : "none"}`,
+  };
 }
 
 // ---------------------------------------------------------------- doc sections
@@ -598,7 +920,8 @@ export const WRITE_SPEC: CmdSpec = {
   flags: DOC_FLAGS,
   min: 2,
   max: 2,
-  usage: "change-axi write <slug> <proposal|step> --section <ref> [--body <t> | --body-file <p>] [--add] [--after <ref>] [--tree]",
+  usage:
+    "change-axi write <slug> <proposal|step> --section <ref> [--body <t> | --body-file <p>] [--add] [--after <ref>] [--tree]",
   help: `usage: change-axi write <slug> <proposal|step> --section <ref> [flags]
 Replace one section's content (body from stdin, --body or --body-file; - = stdin). Heading kept. Output never echoes the body.
 --add creates a missing section (append always does); --after places it; --tree also replaces subsections.
@@ -606,17 +929,38 @@ examples:
   printf 'Slow builds.' | change-axi write split-auth proposal --section Why
 `,
 };
-export const APPEND_SPEC: CmdSpec = { ...WRITE_SPEC, name: "append", usage: WRITE_SPEC.usage.replace("write", "append"), help: WRITE_SPEC.help.replace(/write/g, "append").replace("Replace one section's content", "Add to the end of a section's content") };
+export const APPEND_SPEC: CmdSpec = {
+  ...WRITE_SPEC,
+  name: "append",
+  usage: WRITE_SPEC.usage.replace("write", "append"),
+  help: WRITE_SPEC.help
+    .replace(/write/g, "append")
+    .replace(
+      "Replace one section's content",
+      "Add to the end of a section's content",
+    ),
+};
 
-function docPath(ctx: Ctx, slug: string, which: string, write = false): { abs: string; label: string } {
+function docPath(
+  ctx: Ctx,
+  slug: string,
+  which: string,
+  write = false,
+): { abs: string; label: string } {
   if (write) {
     const dir = requireChange(ctx, slug);
     const file = resolveDoc(dir, which);
-    return { abs: join(dir, file), label: `specs/changes/active/${slug}/${file}` };
+    return {
+      abs: join(dir, file),
+      label: `specs/changes/active/${slug}/${file}`,
+    };
   }
   const r = requireReadable(ctx, slug);
   const file = resolveDoc(r.dir, which);
-  return { abs: join(r.dir, file), label: `${r.rel}/${file}${r.state === "archived" ? " (archived, read-only)" : ""}` };
+  return {
+    abs: join(r.dir, file),
+    label: `${r.rel}/${file}${r.state === "archived" ? " (archived, read-only)" : ""}`,
+  };
 }
 
 export function sectionsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
@@ -630,37 +974,66 @@ export function showCommand(ctx: Ctx, args: string[]): string {
   const d = docPath(ctx, p.pos[0] as string, p.pos[1] as string);
   const raw = readLf(d.abs);
   const sel = flagStr(p, "--section");
-  if (sel !== undefined) return renderSection(raw, d.label, sel, flagBool(p, "--tree"));
+  if (sel !== undefined)
+    return renderSection(raw, d.label, sel, flagBool(p, "--tree"));
   return `doc: ${d.label}\n\n${raw.replace(/\n+$/, "")}`;
 }
 
-function edit(ctx: Ctx, args: string[], mode: "write" | "append"): AxiStructuredOutput {
+function edit(
+  ctx: Ctx,
+  args: string[],
+  mode: "write" | "append",
+): AxiStructuredOutput {
   let p: ReturnType<typeof parseArgs>;
   try {
     p = parseArgs(mode === "write" ? WRITE_SPEC : APPEND_SPEC, args);
   } catch (e) {
-    if (e instanceof AxiError && e.code === "VALIDATION_ERROR" && /arguments? for/.test(e.message)) {
-      throw new AxiError(e.message, "VALIDATION_ERROR", [`Valid form: printf '<text>' | change-axi ${mode} <slug> <proposal|step-id> --section "<name>"`, "Only <slug> and the doc are positional; the section is --section and the text comes from stdin, --body or --body-file"]);
+    if (
+      e instanceof AxiError &&
+      e.code === "VALIDATION_ERROR" &&
+      /arguments? for/.test(e.message)
+    ) {
+      throw new AxiError(e.message, "VALIDATION_ERROR", [
+        `Valid form: printf '<text>' | change-axi ${mode} <slug> <proposal|step-id> --section "<name>"`,
+        "Only <slug> and the doc are positional; the section is --section and the text comes from stdin, --body or --body-file",
+      ]);
     }
     throw e;
   }
   const sel = flagStr(p, "--section");
-  if (sel === undefined || sel.trim() === "") throw new AxiError("--section is required", "VALIDATION_ERROR", [`Run \`change-axi sections ${p.pos[0]} ${p.pos[1]}\``]);
+  if (sel === undefined || sel.trim() === "")
+    throw new AxiError("--section is required", "VALIDATION_ERROR", [
+      `Run \`change-axi sections ${p.pos[0]} ${p.pos[1]}\``,
+    ]);
   const d = docPath(ctx, p.pos[0] as string, p.pos[1] as string, true);
   const raw = readLf(d.abs);
   const text = readBodyInput(p) as string;
   const afterSel = flagStr(p, "--after");
-  const r = editSection(raw, { mode, selector: sel, text, add: mode === "append" || flagBool(p, "--add"), tree: flagBool(p, "--tree"), ...(afterSel !== undefined ? { after: afterSel } : {}) });
+  const r = editSection(raw, {
+    mode,
+    selector: sel,
+    text,
+    add: mode === "append" || flagBool(p, "--add"),
+    tree: flagBool(p, "--tree"),
+    ...(afterSel !== undefined ? { after: afterSel } : {}),
+  });
   if (!r.changed) return { [mode]: `${d.label} "${r.ref}" unchanged (no-op)` };
   writeText(d.abs, r.next);
-  const out: AxiStructuredOutput = { [mode]: `${d.label} "${r.ref}" ${r.action}`, lines: r.lines };
-  const remaining = sectionsTable(r.next).filter((s) => s["level"] === 2 && s["empty"] === "yes").map((s) => s["ref"]);
+  const out: AxiStructuredOutput = {
+    [mode]: `${d.label} "${r.ref}" ${r.action}`,
+    lines: r.lines,
+  };
+  const remaining = sectionsTable(r.next)
+    .filter((s) => s["level"] === 2 && s["empty"] === "yes")
+    .map((s) => s["ref"]);
   if (remaining.length > 0) out["still_empty"] = remaining.join(", ");
   return out;
 }
 
-export const writeCommand = (ctx: Ctx, args: string[]): AxiStructuredOutput => edit(ctx, args, "write");
-export const appendCommand = (ctx: Ctx, args: string[]): AxiStructuredOutput => edit(ctx, args, "append");
+export const writeCommand = (ctx: Ctx, args: string[]): AxiStructuredOutput =>
+  edit(ctx, args, "write");
+export const appendCommand = (ctx: Ctx, args: string[]): AxiStructuredOutput =>
+  edit(ctx, args, "append");
 
 // ---------------------------------------------------------------- check / status
 
@@ -684,11 +1057,18 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   requireChange(ctx, slug);
   const r = checkChange(ctx, slug);
   const out: AxiStructuredOutput = {
-    check: r.errors.length === 0 ? `ok (${r.tasks.length} tasks, ${r.active.length} unfinished, ${r.steps} step files)` : `${r.errors.length} error(s)`,
+    check:
+      r.errors.length === 0
+        ? `ok (${r.tasks.length} tasks, ${r.active.length} unfinished, ${r.steps} step files)`
+        : `${r.errors.length} error(s)`,
   };
   if (r.errors.length > 0) out["errors"] = r.errors;
   if (r.warnings.length > 0) out["warnings"] = r.warnings;
-  if (flagBool(p, "--waves") && r.waves.size > 0) out["waves"] = [...r.waves].map(([w, ids]) => ({ wave: w, steps: ids.join(",") }));
+  if (flagBool(p, "--waves") && r.waves.size > 0)
+    out["waves"] = [...r.waves].map(([w, ids]) => ({
+      wave: w,
+      steps: ids.join(","),
+    }));
   if (r.errors.length > 0) process.exitCode = 1;
   return out;
 }
@@ -706,7 +1086,9 @@ Steps with state, dependencies, wave, and which are ready to start now.
 
 /** Ids of steps that can start now: queued with no open blockers. */
 export function readyStepIds(tasks: ReturnType<typeof listTasks>): string[] {
-  return tasks.filter((t) => t.state === "queued" && t.blockers.length === 0).map((t) => t.id);
+  return tasks
+    .filter((t) => t.state === "queued" && t.blockers.length === 0)
+    .map((t) => t.id);
 }
 
 export function statusCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
@@ -726,7 +1108,12 @@ export function statusCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
       change: `${slug} (archived, read-only)`,
       path: rc.rel,
       progress: `${tasks.length - active.length}/${tasks.length} done`,
-      steps: tasks.map((t) => ({ id: t.id, state: t.state, blocked_by: t.blockers.join(",") || "none", wave: "-" })),
+      steps: tasks.map((t) => ({
+        id: t.id,
+        state: t.state,
+        blocked_by: t.blockers.join(",") || "none",
+        wave: "-",
+      })),
     };
   }
   return {
@@ -734,17 +1121,29 @@ export function statusCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     ...whereAmI(ctx),
     ...(repos.length > 0 ? { repos } : {}),
     progress: `${tasks.length - active.length}/${tasks.length} done`,
-    steps: tasks.map((t) => ({ id: t.id, state: t.state, blocked_by: t.blockers.join(",") || "none", wave: waveOf.get(t.id) ?? "-" })),
+    steps: tasks.map((t) => ({
+      id: t.id,
+      state: t.state,
+      blocked_by: t.blockers.join(",") || "none",
+      wave: waveOf.get(t.id) ?? "-",
+    })),
     ready: ready.join(",") || "none",
     help: statusHelp(ctx, slug, ready, active.length === 0),
   };
 }
 
 /** Next-action hints: in the change worktree give the prompt, elsewhere point at `enter`. */
-function statusHelp(ctx: Ctx, slug: string, ready: string[], allDone: boolean): string[] {
-  if (allDone) return [`All steps done; run \`change-axi archive ${slug} --dry-run\``];
+function statusHelp(
+  ctx: Ctx,
+  slug: string,
+  ready: string[],
+  allDone: boolean,
+): string[] {
+  if (allDone)
+    return [`All steps done; run \`change-axi archive ${slug} --dry-run\``];
   if (!ready[0]) return ["No ready steps; waiting on in-flight steps"];
-  if (git(ctx, ["branch", "--show-current"], true) === slug) return [`Tell the agent: apply ${slug} ${ready[0]}`];
+  if (git(ctx, ["branch", "--show-current"], true) === slug)
+    return [`Tell the agent: apply ${slug} ${ready[0]}`];
   return [
     `Run \`change-axi enter ${slug} ${ready[0]}\` to lease the worktree and launch your agent on that step`,
     `Omit the step to resume an in-flight one; add --print to only show the command`,
@@ -774,9 +1173,17 @@ export function claimCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const slug = p.pos[0] as string;
   const stepArg = p.pos[1]?.replace(/\.md$/, "");
   const r = claim(ctx, slug, stepArg);
-  const out: AxiStructuredOutput = { claim: r.already ? `${r.step} already in flight` : `${r.step} started`, step: r.step, already: r.already, owns: r.owns || "none", docs: r.docs || "none" };
+  const out: AxiStructuredOutput = {
+    claim: r.already ? `${r.step} already in flight` : `${r.step} started`,
+    step: r.step,
+    already: r.already,
+    owns: r.owns || "none",
+    docs: r.docs || "none",
+  };
   Object.assign(out, r.sections);
-  out["help"] = [`Commit only your Owns paths, then \`tasks-axi done ${r.step} --file ${tasksRel(slug)}\``];
+  out["help"] = [
+    `Commit only your Owns paths, then \`tasks-axi done ${r.step} --file ${tasksRel(slug)}\``,
+  ];
   return out;
 }
 
@@ -799,7 +1206,12 @@ examples:
 
 export function doneCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(DONE_SPEC, args);
-  const r = done(ctx, p.pos[0] as string, p.pos[1] as string, flagStr(p, "--since"));
+  const r = done(
+    ctx,
+    p.pos[0] as string,
+    p.pos[1] as string,
+    flagStr(p, "--since"),
+  );
   const out: AxiStructuredOutput = { done: `${r.step} done`, commit: r.commit };
   if (r.warnings.length > 0) out["warnings"] = r.warnings;
   return out;
@@ -826,12 +1238,29 @@ examples:
 `,
 };
 
-export function commitPlanCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
+export function commitPlanCommand(
+  ctx: Ctx,
+  args: string[],
+): AxiStructuredOutput {
   const p = parseArgs(COMMIT_PLAN_SPEC, args);
-  const r = commitPlan(ctx, p.pos[0], { dryRun: flagBool(p, "--dry-run"), ...(flagStr(p, "--reason") !== undefined ? { reason: flagStr(p, "--reason") as string } : {}) });
+  const r = commitPlan(ctx, p.pos[0], {
+    dryRun: flagBool(p, "--dry-run"),
+    ...(flagStr(p, "--reason") !== undefined
+      ? { reason: flagStr(p, "--reason") as string }
+      : {}),
+  });
   const out: AxiStructuredOutput = r.commit
-    ? { commit_plan: `${r.slug} committed`, commit: r.commit, files: r.files.join(", ") }
-    : { commit_plan: `${r.slug} (dry run, nothing committed)`, message: r.message, paths: r.paths.join(", "), files: r.files.join(", ") };
+    ? {
+        commit_plan: `${r.slug} committed`,
+        commit: r.commit,
+        files: r.files.join(", "),
+      }
+    : {
+        commit_plan: `${r.slug} (dry run, nothing committed)`,
+        message: r.message,
+        paths: r.paths.join(", "),
+        files: r.files.join(", "),
+      };
   if (r.warnings.length > 0) out["warnings"] = r.warnings;
   return out;
 }
@@ -840,7 +1269,11 @@ export function commitPlanCommand(ctx: Ctx, args: string[]): AxiStructuredOutput
 
 export const ARCHIVE_SPEC: CmdSpec = {
   name: "archive",
-  flags: { "--dry-run": "boolean", "--commit": "boolean", "--skip-docs-check": "boolean" },
+  flags: {
+    "--dry-run": "boolean",
+    "--commit": "boolean",
+    "--skip-docs-check": "boolean",
+  },
   min: 1,
   max: 1,
   usage: "change-axi archive <slug> [--dry-run] [--commit] [--skip-docs-check]",
@@ -864,18 +1297,44 @@ export function archiveCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(ARCHIVE_SPEC, args);
   const slug = p.pos[0] as string;
   const dry = flagBool(p, "--dry-run");
-  const r = archiveChange(ctx, slug, { dryRun: dry, commit: flagBool(p, "--commit"), skipDocsCheck: flagBool(p, "--skip-docs-check") });
-  if (r.already) return { archive: `${slug} already archived`, path: r.target, backlog: "done" };
-  const out: AxiStructuredOutput = { archive: dry ? `${slug} ready (dry run, nothing changed)` : `${slug} archived`, mode: r.mode, path: r.target };
+  const r = archiveChange(ctx, slug, {
+    dryRun: dry,
+    commit: flagBool(p, "--commit"),
+    skipDocsCheck: flagBool(p, "--skip-docs-check"),
+  });
+  if (r.already)
+    return {
+      archive: `${slug} already archived`,
+      path: r.target,
+      backlog: "done",
+    };
+  const out: AxiStructuredOutput = {
+    archive: dry
+      ? `${slug} ready (dry run, nothing changed)`
+      : `${slug} archived`,
+    mode: r.mode,
+    path: r.target,
+  };
   if (r.adrs.length > 0) out["adrs"] = r.adrs;
   if (r.untouched.length > 0) out["docs_not_updated"] = r.untouched.join(", ");
-  if (r.references) out["old_path_references"] = r.references.slice(0, 20).join(", ") + (r.references.length > 20 ? ` (+${r.references.length - 20} more)` : "");
+  if (r.references)
+    out["old_path_references"] =
+      r.references.slice(0, 20).join(", ") +
+      (r.references.length > 20 ? ` (+${r.references.length - 20} more)` : "");
   if (r.commit) out["commit"] = r.commit;
   if (r.next) out["next"] = r.next;
   const help: string[] = [];
   if (dry) help.push(`Run \`change-axi archive ${slug} --commit\` to apply`);
-  else if (!r.commit) help.push("Commit: git add -- specs docs backlog.md && git commit -m \"archive " + slug + "\"");
-  if (r.references) help.push(`Nothing is rewritten. Replace references to the old path with \`change:${slug}\``);
+  else if (!r.commit)
+    help.push(
+      'Commit: git add -- specs docs backlog.md && git commit -m "archive ' +
+        slug +
+        '"',
+    );
+  if (r.references)
+    help.push(
+      `Nothing is rewritten. Replace references to the old path with \`change:${slug}\``,
+    );
   if (help.length > 0) out["help"] = help;
   return out;
 }
@@ -906,32 +1365,60 @@ examples:
 };
 
 function repoRows(ws: RepoWorktree[]): Record<string, unknown>[] {
-  return ws.map((w) => ({ repo: w.repo, branch: w.branch, base: w.base, path: w.path, native: w.nativePath }));
+  return ws.map((w) => ({
+    repo: w.repo,
+    branch: w.branch,
+    base: w.base,
+    path: w.path,
+    native: w.nativePath,
+  }));
 }
 
 export function startCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(START_SPEC, args);
   const slug = p.pos[0] as string;
   const dry = flagBool(p, "--dry-run");
-  const r = startChange(ctx, slug, { dryRun: dry, worktree: !flagBool(p, "--no-worktree") });
+  const r = startChange(ctx, slug, {
+    dryRun: dry,
+    worktree: !flagBool(p, "--no-worktree"),
+  });
   const out: AxiStructuredOutput = {
-    start: dry ? `${slug} ready to start (dry run, nothing changed)` : r.already ? `${slug} already in flight` : `${slug} started`,
+    start: dry
+      ? `${slug} ready to start (dry run, nothing changed)`
+      : r.already
+        ? `${slug} already in flight`
+        : `${slug} started`,
   };
   if (r.commit) out["commit"] = r.commit;
   if (r.worktree) {
     out["worktree"] = r.worktree.path;
     out["branch"] = slug;
-    out["enter"] = r.worktree.name ? `treehouse enter ${r.worktree.name}` : `cd ${r.worktree.path}`;
+    out["enter"] = r.worktree.name
+      ? `treehouse enter ${r.worktree.name}`
+      : `cd ${r.worktree.path}`;
   }
   if (r.repos) out["repos"] = repoRows(r.repos);
   // Owns lists are long; show them only when parallel work is possible (more than one ready step).
-  out["ready"] = r.ready.length > 1 ? r.ready : r.ready.map((x) => ({ id: x.id, owns: `${x.owns.split(",").length} path(s)` }));
-  out["waves"] = [...r.waves].map(([w, ids]) => ({ wave: w, steps: ids.join(",") }));
+  out["ready"] =
+    r.ready.length > 1
+      ? r.ready
+      : r.ready.map((x) => ({
+          id: x.id,
+          owns: `${x.owns.split(",").length} path(s)`,
+        }));
+  out["waves"] = [...r.waves].map(([w, ids]) => ({
+    wave: w,
+    steps: ids.join(","),
+  }));
   if (r.warnings.length > 0) out["warnings"] = r.warnings;
   const step = r.ready[0]?.id ?? "<step-id>";
   out["help"] = [
     `Run \`change-axi enter ${slug} ${step}\` to launch your agent in the worktree (omit the step to resume)`,
-    ...(r.ready.length > 1 ? ["Ready steps can run in parallel if their Owns do not overlap (see `change-axi check` OVERLAP warnings)"] : []),
+    ...(r.ready.length > 1
+      ? [
+          "Ready steps can run in parallel if their Owns do not overlap (see `change-axi check` OVERLAP warnings)",
+        ]
+      : []),
   ];
   if (!hasSetupBlock(ctx.root)) (out["help"] as string[]).push(SETUP_HINT);
   return out;
@@ -941,10 +1428,16 @@ export function startCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 
 export const FINISH_SPEC: CmdSpec = {
   name: "finish",
-  flags: { "--dry-run": "boolean", "--skip-docs-check": "boolean", "--delete-branch": "boolean", "--close-tab": "boolean" },
+  flags: {
+    "--dry-run": "boolean",
+    "--skip-docs-check": "boolean",
+    "--delete-branch": "boolean",
+    "--close-tab": "boolean",
+  },
   min: 1,
   max: 1,
-  usage: "change-axi finish <slug> [--dry-run] [--skip-docs-check] [--delete-branch] [--close-tab]",
+  usage:
+    "change-axi finish <slug> [--dry-run] [--skip-docs-check] [--delete-branch] [--close-tab]",
   help: `usage: change-axi finish <slug> [--dry-run] [--skip-docs-check] [--delete-branch] [--close-tab]
 Finish a change from the main checkout: archive it on its branch if not yet archived (commit "archive <slug>"),
 fast-forward merge the branch into the default branch, and release the treehouse worktree.
@@ -967,8 +1460,16 @@ export function finishCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(FINISH_SPEC, args);
   const slug = p.pos[0] as string;
   const dry = flagBool(p, "--dry-run");
-  const r = finishChange(ctx, slug, { dryRun: dry, skipDocsCheck: flagBool(p, "--skip-docs-check"), deleteBranch: flagBool(p, "--delete-branch") });
-  const out: AxiStructuredOutput = { finish: dry ? `${slug} ${r.ready === false ? "NOT ready" : "ready"} (dry run, nothing changed)` : `${slug} finished` };
+  const r = finishChange(ctx, slug, {
+    dryRun: dry,
+    skipDocsCheck: flagBool(p, "--skip-docs-check"),
+    deleteBranch: flagBool(p, "--delete-branch"),
+  });
+  const out: AxiStructuredOutput = {
+    finish: dry
+      ? `${slug} ${r.ready === false ? "NOT ready" : "ready"} (dry run, nothing changed)`
+      : `${slug} finished`,
+  };
   out["archived"] = r.archived;
   if (r.adrs.length > 0) out["adrs"] = r.adrs;
   if (r.untouched.length > 0) out["docs_not_updated"] = r.untouched.join(", ");
@@ -977,7 +1478,10 @@ export function finishCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   if (r.repos) out["repos"] = r.repos;
   if (r.branchDeleted) out["branch_deleted"] = r.branchDeleted;
   if (r.warnings) out["warnings"] = r.warnings;
-  if (dry && r.ready === false) out["help"] = ["Fix the repos marked in `detail` (rebase commands are exact), then dry-run again"];
+  if (dry && r.ready === false)
+    out["help"] = [
+      "Fix the repos marked in `detail` (rebase commands are exact), then dry-run again",
+    ];
   else if (dry) out["help"] = [`Run \`change-axi finish ${slug}\` to apply`];
   else if (r.buildHint) out["help"] = [r.buildHint];
   if (!dry && flagBool(p, "--close-tab") && inHerdrTab()) closeHerdrTabOnExit();
@@ -987,7 +1491,8 @@ export function finishCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 // ---------------------------------------------------------------- guidance
 
 /** Appended to the prompt given to the launched agent: stops the habitual `git branch` check. */
-const AGENT_PROMPT_HINT = " (orient with bare `change-axi`, it prints branch and worktree; do not run `git branch --show-current`)";
+const AGENT_PROMPT_HINT =
+  " (orient with bare `change-axi`, it prints branch and worktree; do not run `git branch --show-current`)";
 
 const MODEL_SETUP = `  [apply.agents.small]        # profile: harness required (or command = "... {prompt}")
   harness = "pi"              # only pi is a built-in adapter
@@ -1026,13 +1531,25 @@ export function guidanceCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   if (!any) {
     return {
       guidance: "none configured",
-      help: ["Models are set up in .plan-axi.toml: profiles [apply.agents.<name>] (harness, model, effort), tier map [apply.tiers], rules [propose.tiers], optional [propose] default_tier", "Set it up with `change-axi config` (change-axi guidance --help shows the file format)"],
+      help: [
+        "Models are set up in .plan-axi.toml: profiles [apply.agents.<name>] (harness, model, effort), tier map [apply.tiers], rules [propose.tiers], optional [propose] default_tier",
+        "Set it up with `change-axi config` (change-axi guidance --help shows the file format)",
+      ],
     };
   }
   return {
     default_tier: g.default_tier ?? "none",
-    tiers: TIERS.map((t) => ({ tier: t, profile: tierProfile(ctx.root, t) ?? "-", model: resolved.find((r) => r.tier === t)?.model ?? "-", effort: resolved.find((r) => r.tier === t)?.effort ?? "-", rules: g.tiers[t].length > 0 ? g.tiers[t].join("; ") : "-" })),
-    help: ["Set a step's tier with `change-axi step add ... --tier <t>` or `change-axi step set <slug> <step> --tier <t>`", "Change profiles, tiers and rules with `change-axi config`; see `change-axi guidance --help`"],
+    tiers: TIERS.map((t) => ({
+      tier: t,
+      profile: tierProfile(ctx.root, t) ?? "-",
+      model: resolved.find((r) => r.tier === t)?.model ?? "-",
+      effort: resolved.find((r) => r.tier === t)?.effort ?? "-",
+      rules: g.tiers[t].length > 0 ? g.tiers[t].join("; ") : "-",
+    })),
+    help: [
+      "Set a step's tier with `change-axi step add ... --tier <t>` or `change-axi step set <slug> <step> --tier <t>`",
+      "Change profiles, tiers and rules with `change-axi config`; see `change-axi guidance --help`",
+    ],
   };
 }
 
@@ -1060,22 +1577,40 @@ export function setupCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const file = flagStr(p, "--file");
   if (flagBool(p, "--remove")) {
     const r = removeSetup(ctx.root, file);
-    return { setup: r.changed ? "block removed" : "no block found (nothing changed)", path: r.path };
+    return {
+      setup: r.changed ? "block removed" : "no block found (nothing changed)",
+      path: r.path,
+    };
   }
   const r = applySetup(ctx.root, file);
-  return { setup: r.changed ? (r.created ? "file created with block" : "block added") : "block already present (nothing changed)", path: r.path };
+  return {
+    setup: r.changed
+      ? r.created
+        ? "file created with block"
+        : "block added"
+      : "block already present (nothing changed)",
+    path: r.path,
+  };
 }
 
 // ---------------------------------------------------------------- enter
 
-const SETUP_HINT = "Run `change-axi setup` so agents in the worktree know to use plan-apply (adds a block to AGENTS.md)";
+const SETUP_HINT =
+  "Run `change-axi setup` so agents in the worktree know to use plan-apply (adds a block to AGENTS.md)";
 
 export const ENTER_SPEC: CmdSpec = {
   name: "enter",
-  flags: { "--print": "boolean", "--run": "boolean", "--list": "boolean", "--agent": "string", "--no-verify": "boolean" },
+  flags: {
+    "--print": "boolean",
+    "--run": "boolean",
+    "--list": "boolean",
+    "--agent": "string",
+    "--no-verify": "boolean",
+  },
   min: 0,
   max: 2,
-  usage: "change-axi enter [slug] [step] [--print] [--run] [--agent <name>] [--no-verify] | enter --list",
+  usage:
+    "change-axi enter [slug] [step] [--print] [--run] [--agent <name>] [--no-verify] | enter --list",
   help: `usage: change-axi enter [slug] [step] [--print] [--run] [--agent <name>] [--no-verify]
        change-axi enter --list
 Without a slug: uses the change on the current branch, else the only in-flight change; with several, a TTY gets a
@@ -1125,36 +1660,80 @@ function readLineSync(prompt: string): string | undefined {
  * or a pick among several (TTY: numbered prompt; otherwise a list and exit code 1).
  * Returns a slug, or an output to print instead.
  */
-export function resolveEnterSlug(ctx: Ctx, io: PickIO): { slug: string } | { output: AxiStructuredOutput } {
+export function resolveEnterSlug(
+  ctx: Ctx,
+  io: PickIO,
+): { slug: string } | { output: AxiStructuredOutput } {
   const current = currentChangeSlug(ctx);
   if (current) return { slug: current };
   const rows = listEnterable(ctx);
-  const inFlight = new Set(listTasks(ctx.root, "backlog.md").filter((t) => t.state === "in_flight").map((t) => t.id));
+  const inFlight = new Set(
+    listTasks(ctx.root, "backlog.md")
+      .filter((t) => t.state === "in_flight")
+      .map((t) => t.id),
+  );
   const flying = rows.filter((r) => inFlight.has(r.slug));
-  if (flying.length === 1) return { slug: (flying[0] as { slug: string }).slug };
+  if (flying.length === 1)
+    return { slug: (flying[0] as { slug: string }).slug };
   const choices = flying.length > 1 ? flying : rows;
   if (choices.length === 0) {
-    throw new AxiError("no active changes", "NOT_FOUND", ["Run `change-axi` to see active changes", 'Run `change-axi new <slug> "<title>"` to start a plan']);
+    throw new AxiError("no active changes", "NOT_FOUND", [
+      "Run `change-axi` to see active changes",
+      'Run `change-axi new <slug> "<title>"` to start a plan',
+    ]);
   }
   if (!io.tty) {
     process.exitCode = 1;
-    return { output: { changes: choices, help: ["Several changes: pass one, `change-axi enter <slug>`", "Run `change-axi enter --list` for details"] } };
+    return {
+      output: {
+        changes: choices,
+        help: [
+          "Several changes: pass one, `change-axi enter <slug>`",
+          "Run `change-axi enter --list` for details",
+        ],
+      },
+    };
   }
-  const menu = choices.map((r, i) => `  ${i + 1}) ${r.slug}  worktree=${r.worktree}  in_flight=${r.in_flight}`).join("\n");
-  const ans = io.ask(`Active changes:\n${menu}\nPick a change [1-${choices.length}]: `)?.trim();
+  const menu = choices
+    .map(
+      (r, i) =>
+        `  ${i + 1}) ${r.slug}  worktree=${r.worktree}  in_flight=${r.in_flight}`,
+    )
+    .join("\n");
+  const ans = io
+    .ask(`Active changes:\n${menu}\nPick a change [1-${choices.length}]: `)
+    ?.trim();
   const n = Number(ans);
   if (!ans || !Number.isInteger(n) || n < 1 || n > choices.length) {
-    throw new AxiError(`no valid choice "${ans ?? ""}"`, "VALIDATION_ERROR", ["Run `change-axi enter <slug>` or `change-axi enter --list`"]);
+    throw new AxiError(`no valid choice "${ans ?? ""}"`, "VALIDATION_ERROR", [
+      "Run `change-axi enter <slug>` or `change-axi enter --list`",
+    ]);
   }
   return { slug: (choices[n - 1] as { slug: string }).slug };
 }
 
-export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boolean(process.stdin.isTTY && process.stdout.isTTY), ask: readLineSync }): AxiStructuredOutput {
+export function enterCommand(
+  ctx: Ctx,
+  args: string[],
+  io: PickIO = {
+    tty: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    ask: readLineSync,
+  },
+): AxiStructuredOutput {
   const p = parseArgs(ENTER_SPEC, args);
   if (flagBool(p, "--list")) {
     const rows = listEnterable(ctx);
-    if (rows.length === 0) return { ...whereAmI(ctx), changes: "0 active changes", help: ['Run `change-axi new <slug> "<title>"` to start a plan'] };
-    return { ...whereAmI(ctx), changes: rows, help: ["Run `change-axi enter <slug>` to start or resume one"] };
+    if (rows.length === 0)
+      return {
+        ...whereAmI(ctx),
+        changes: "0 active changes",
+        help: ['Run `change-axi new <slug> "<title>"` to start a plan'],
+      };
+    return {
+      ...whereAmI(ctx),
+      changes: rows,
+      help: ["Run `change-axi enter <slug>` to start or resume one"],
+    };
   }
   let slug = p.pos[0];
   if (!slug) {
@@ -1165,7 +1744,9 @@ export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boole
   let step = p.pos[1];
   requireChange(ctx, slug);
   if (step && !listTasks(ctx.root, tasksRel(slug)).some((t) => t.id === step)) {
-    throw new AxiError(`no step "${step}" in ${slug}`, "NOT_FOUND", [`Run \`change-axi status ${slug}\` for step ids`]);
+    throw new AxiError(`no step "${step}" in ${slug}`, "NOT_FOUND", [
+      `Run \`change-axi status ${slug}\` for step ids`,
+    ]);
   }
   renameHerdrTab(slug);
   let path = ctx.root;
@@ -1173,8 +1754,10 @@ export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boole
   let extra: RepoWorktree[] | undefined;
   const out: AxiStructuredOutput = {};
   if (git(ctx, ["branch", "--show-current"], true) !== slug) {
-    const inFlight = listTasks(ctx.root, "backlog.md").find((t) => t.id === slug)?.state === "in_flight";
-    let w;
+    const inFlight =
+      listTasks(ctx.root, "backlog.md").find((t) => t.id === slug)?.state ===
+      "in_flight";
+    let w: ReturnType<typeof leaseWorktree> | undefined;
     if (inFlight) {
       w = leaseWorktree(ctx, slug);
       extra = leaseRepos(ctx, slug);
@@ -1209,8 +1792,13 @@ export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boole
     } else if (flying.length === 0 && ready.length > 1) {
       const rows = ready.map((id) => {
         const f = join(path, "specs", "changes", "active", slug, `${id}.md`);
-        const tier = (existsSync(f) ? headerLine(readLf(f), "Tier") : undefined) ?? "-";
-        return { step: id, tier, profile: (tier !== "-" ? tierProfile(path, tier) : undefined) ?? "-" };
+        const tier =
+          (existsSync(f) ? headerLine(readLf(f), "Tier") : undefined) ?? "-";
+        return {
+          step: id,
+          tier,
+          profile: (tier !== "-" ? tierProfile(path, tier) : undefined) ?? "-",
+        };
       });
       const listing: AxiStructuredOutput = { worktree: path, branch: slug };
       if (enter) listing["enter"] = enter;
@@ -1232,20 +1820,47 @@ export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boole
   const profileName = flagStr(p, "--agent");
   let tierOpts: { tierProfile?: string; tier?: string } = {};
   if (step && profileName === undefined) {
-    const stepFile = join(path, "specs", "changes", "active", slug, `${step}.md`);
-    const tier = existsSync(stepFile) ? headerLine(readLf(stepFile), "Tier") : undefined;
+    const stepFile = join(
+      path,
+      "specs",
+      "changes",
+      "active",
+      slug,
+      `${step}.md`,
+    );
+    const tier = existsSync(stepFile)
+      ? headerLine(readLf(stepFile), "Tier")
+      : undefined;
     const mapped = tier ? tierProfile(path, tier) : undefined;
     if (tier && mapped) tierOpts = { tierProfile: mapped, tier };
   }
-  const agent = resolveAgent(path, profileName !== undefined ? { profile: profileName } : tierOpts);
+  const agent = resolveAgent(
+    path,
+    profileName !== undefined ? { profile: profileName } : tierOpts,
+  );
   if (!agent) {
-    help.push('No agent found. Set one in .plan-axi.toml: [apply]  agent = "pi {prompt}"  (or export CHANGE_AXI_AGENT)');
+    help.push(
+      'No agent found. Set one in .plan-axi.toml: [apply]  agent = "pi {prompt}"  (or export CHANGE_AXI_AGENT)',
+    );
     help.push(`Then start your agent in the worktree with: ${prompt}`);
   } else {
-    const reposJson = extra && extra.length > 0 ? JSON.stringify(Object.fromEntries(extra.map((w) => [w.repo, w.path]))) : "";
-    const vars = { prompt: `${prompt}${AGENT_PROMPT_HINT}`, slug, ...(step ? { step } : {}), path, repos: reposJson };
-    const cmd = agent.profile ? buildProfileCommand(agent.profile, vars) : buildCommand(agent.template, vars);
-    out["agent"] = agent.profile ? `${agent.profile.name} (${agent.source}${agent.source.startsWith("tier ") ? ` -> ${agent.profile.name}` : ""})` : `${agent.template} (${agent.source})`;
+    const reposJson =
+      extra && extra.length > 0
+        ? JSON.stringify(Object.fromEntries(extra.map((w) => [w.repo, w.path])))
+        : "";
+    const vars = {
+      prompt: `${prompt}${AGENT_PROMPT_HINT}`,
+      slug,
+      ...(step ? { step } : {}),
+      path,
+      repos: reposJson,
+    };
+    const cmd = agent.profile
+      ? buildProfileCommand(agent.profile, vars)
+      : buildCommand(agent.template, vars);
+    out["agent"] = agent.profile
+      ? `${agent.profile.name} (${agent.source}${agent.source.startsWith("tier ") ? ` -> ${agent.profile.name}` : ""})`
+      : `${agent.template} (${agent.source})`;
     out["command"] = cmd;
     const tty = Boolean(process.stdout.isTTY);
     const willRun = !(flagBool(p, "--print") || !(tty || flagBool(p, "--run")));
@@ -1257,18 +1872,35 @@ export function enterCommand(ctx: Ctx, args: string[], io: PickIO = { tty: Boole
         throw new AxiError(
           `agent profile "${name}" is invalid: ${bad.map((r) => `${r.field}: ${r.message}`).join("; ")}`,
           "VALIDATION_ERROR",
-          [`Fix it: change-axi config --profile ${name} --model <provider/id> --effort <level>`, "Launch anyway: change-axi enter ... --no-verify"],
+          [
+            `Fix it: change-axi config --profile ${name} --model <provider/id> --effort <level>`,
+            "Launch anyway: change-axi enter ... --no-verify",
+          ],
         );
       }
       for (const r of results) {
-        if (r.status === "invalid") help.push(`warning: profile ${agent.profile.name} ${r.field}: ${r.message}`);
-        else if (r.status === "skipped") help.push(`warning: profile ${agent.profile.name} ${r.field} not verified: ${r.message}`);
+        if (r.status === "invalid")
+          help.push(
+            `warning: profile ${agent.profile.name} ${r.field}: ${r.message}`,
+          );
+        else if (r.status === "skipped")
+          help.push(
+            `warning: profile ${agent.profile.name} ${r.field} not verified: ${r.message}`,
+          );
       }
     }
     if (!willRun) {
-      help.push(flagBool(p, "--print") ? "Printed only (--print)" : "Not a TTY: printed only. Use --run to run anyway");
+      help.push(
+        flagBool(p, "--print")
+          ? "Printed only (--print)"
+          : "Not a TTY: printed only. Use --run to run anyway",
+      );
     } else {
-      const code = runAgent(cmd, path, reposJson ? { CHANGE_AXI_REPOS: reposJson } : undefined);
+      const code = runAgent(
+        cmd,
+        path,
+        reposJson ? { CHANGE_AXI_REPOS: reposJson } : undefined,
+      );
       out["exit"] = code;
       if (code !== 0) process.exitCode = code;
     }

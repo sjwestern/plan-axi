@@ -23,7 +23,8 @@ export type RefResolution =
   | { ok: false; reason: "unknown-number" | "slug-mismatch"; expected?: string }
   | { ok: false; reason: "ambiguous"; expected: string };
 
-const FULL_RE = /(?<![\w-])(?:([a-z0-9][a-z0-9-]*):)?ADR-(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)/g;
+const FULL_RE =
+  /(?<![\w-])(?:([a-z0-9][a-z0-9-]*):)?ADR-(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)/g;
 const BARE_RE = /(?<![\w-])ADR[ -](\d+)(?![\w])/g;
 
 /** Drop fenced blocks and inline code, keeping line count. */
@@ -45,11 +46,19 @@ export function stripCode(body: string): string {
  * Full-form refs outside code. Qualified refs (`repo:ADR-NNNN-slug`, an ADR in another repo) are skipped
  * unless `qualified` is set, so tools that rewrite refs in one repo never touch them.
  */
-export function findRefs(text: string, opts: { qualified?: boolean } = {}): AdrRef[] {
+export function findRefs(
+  text: string,
+  opts: { qualified?: boolean } = {},
+): AdrRef[] {
   const refs: AdrRef[] = [];
   for (const m of stripCode(text).matchAll(FULL_RE)) {
     if (m[1] !== undefined && !opts.qualified) continue;
-    refs.push({ token: m[0], number: Number(m[2]), slug: m[3] as string, ...(m[1] !== undefined ? { repo: m[1] } : {}) });
+    refs.push({
+      token: m[0],
+      number: Number(m[2]),
+      slug: m[3] as string,
+      ...(m[1] !== undefined ? { repo: m[1] } : {}),
+    });
   }
   return refs;
 }
@@ -59,14 +68,24 @@ export function findRefs(text: string, opts: { qualified?: boolean } = {}): AdrR
  * `adrs`; when the same number and slug exist in more than one repo it is ambiguous and must be qualified.
  */
 export function resolveRef(ref: AdrRef, adrs: AdrInfo[]): RefResolution {
-  const byNumber = adrs.filter((a) => a.number === ref.number && (ref.repo === undefined || a.repo === ref.repo));
+  const byNumber = adrs.filter(
+    (a) =>
+      a.number === ref.number &&
+      (ref.repo === undefined || a.repo === ref.repo),
+  );
   if (byNumber.length === 0) return { ok: false, reason: "unknown-number" };
   const hits = byNumber.filter((a) => a.slug === ref.slug);
   if (hits.length === 0) {
-    return { ok: false, reason: "slug-mismatch", expected: `${ref.repo ? `${ref.repo}:` : ""}${adrToken(byNumber[0] as AdrInfo)}` };
+    return {
+      ok: false,
+      reason: "slug-mismatch",
+      expected: `${ref.repo ? `${ref.repo}:` : ""}${adrToken(byNumber[0] as AdrInfo)}`,
+    };
   }
   if (hits.length > 1) {
-    const forms = hits.map((a) => (a.repo ? `${a.repo}:${adrToken(a)}` : adrToken(a)));
+    const forms = hits.map((a) =>
+      a.repo ? `${a.repo}:${adrToken(a)}` : adrToken(a),
+    );
     return { ok: false, reason: "ambiguous", expected: forms.join(" or ") };
   }
   return { ok: true, adr: hits[0] as AdrInfo };
@@ -82,7 +101,8 @@ export function findBareRefs(text: string): string[] {
   for (const m of stripped.matchAll(BARE_RE)) {
     const after = stripped.slice((m.index as number) + m[0].length);
     // ADR-0012-slug is a full ref (a bad slug is reported by findRefs/resolveRef, not here)
-    if (m[1]!.length === 4 && m[0][3] === "-" && /^-[a-z0-9]/.test(after)) continue;
+    if (m[1]!.length === 4 && m[0][3] === "-" && /^-[a-z0-9]/.test(after))
+      continue;
     out.push(m[0]);
   }
   return [...new Set(out)];
@@ -93,7 +113,11 @@ export function adrInfos(docs: Doc[]): AdrInfo[] {
   const out: AdrInfo[] = [];
   for (const d of docs) {
     if (d.adrNumber === undefined) continue;
-    out.push({ number: d.adrNumber, slug: d.slug.replace(/^\d{4}-/, ""), path: d.path });
+    out.push({
+      number: d.adrNumber,
+      slug: d.slug.replace(/^\d{4}-/, ""),
+      path: d.path,
+    });
   }
   return out;
 }
@@ -107,7 +131,11 @@ export interface RefProblem {
  * Check all ADR refs in one text. Messages name the expected form and the fix. Qualified refs are checked only
  * with `qualified` set (plan checks); docs checks leave them alone.
  */
-export function checkRefs(text: string, adrs: AdrInfo[], opts: { qualified?: boolean } = {}): RefProblem[] {
+export function checkRefs(
+  text: string,
+  adrs: AdrInfo[],
+  opts: { qualified?: boolean } = {},
+): RefProblem[] {
   const problems: RefProblem[] = [];
   const seen = new Set<string>();
   for (const r of findRefs(text, opts)) {
@@ -116,7 +144,10 @@ export function checkRefs(text: string, adrs: AdrInfo[], opts: { qualified?: boo
     const res = resolveRef(r, adrs);
     if (res.ok) continue;
     if (res.reason === "ambiguous") {
-      problems.push({ code: "ADR_REF_AMBIGUOUS", detail: `${r.token}: exists in more than one repo; qualify it as ${res.expected}` });
+      problems.push({
+        code: "ADR_REF_AMBIGUOUS",
+        detail: `${r.token}: exists in more than one repo; qualify it as ${res.expected}`,
+      });
     } else if (res.reason === "slug-mismatch") {
       problems.push({
         code: "ADR_REF_UNKNOWN",

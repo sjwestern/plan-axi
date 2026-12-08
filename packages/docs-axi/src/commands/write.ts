@@ -1,38 +1,43 @@
 import { existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import type { AxiStructuredOutput } from "../types.js";
 import {
+  type CmdSpec,
   flagStr,
+  type Parsed,
   parseArgs,
   requireSingleLine,
-  type CmdSpec,
-  type Parsed,
 } from "../args.js";
+import { readBodyInput } from "../body.js";
+import {
+  type FmValue,
+  parseDoc,
+  renderNewDoc,
+  setFrontmatter,
+} from "../frontmatter.js";
 import { readText, writeText } from "../fsutil.js";
-import { renderNewDoc, setFrontmatter, parseDoc, type FmValue } from "../frontmatter.js";
 import { writeIndex } from "../indexgen.js";
 import {
   ADR_STATUSES,
+  type Ctx,
+  docsRel,
+  isAdrSection,
+  isSectionIn,
+  layoutGuideLines,
+  loadDocs,
   MAX_SLUG,
   MAX_SUMMARY,
-  layoutGuideLines,
-  sectionNames,
-  isAdrSection,
-  SLUG_RE,
-  TAG_RE,
-  isSectionIn,
-  loadDocs,
   nextAdrNumber,
   requireDocsDir,
   resolveDocPath,
+  SLUG_RE,
+  sectionNames,
   slugify,
-  type Ctx,
-  docsRel,
+  TAG_RE,
 } from "../model.js";
-import { adrBody, docBody } from "../templates.js";
-import { readBodyInput } from "../body.js";
 import { editSection } from "../sectionedit.js";
+import { adrBody, docBody } from "../templates.js";
+import type { AxiStructuredOutput } from "../types.js";
 
 function reindex(ctx: Ctx): "updated" | "unchanged" {
   return writeIndex(ctx, loadDocs(ctx)) ? "updated" : "unchanged";
@@ -40,7 +45,10 @@ function reindex(ctx: Ctx): "updated" | "unchanged" {
 
 function parseTags(raw: string): string[] {
   const tags: string[] = [];
-  for (const t of raw.split(",").map((s) => s.trim()).filter((s) => s !== "")) {
+  for (const t of raw
+    .split(",")
+    .map((s) => s.trim())
+    .filter((s) => s !== "")) {
     if (!TAG_RE.test(t)) {
       throw new AxiError(`invalid tag "${t}"`, "VALIDATION_ERROR", [
         "Tags are lowercase letters, digits and dashes, e.g. billing, auth-flow",
@@ -54,9 +62,11 @@ function parseTags(raw: string): string[] {
 function checkSummary(raw: string): string {
   const s = requireSingleLine("--summary", raw);
   if (s.length > MAX_SUMMARY) {
-    throw new AxiError(`--summary is ${s.length} chars (max ${MAX_SUMMARY})`, "VALIDATION_ERROR", [
-      "Keep it to one line: what the doc covers and when to read it",
-    ]);
+    throw new AxiError(
+      `--summary is ${s.length} chars (max ${MAX_SUMMARY})`,
+      "VALIDATION_ERROR",
+      ["Keep it to one line: what the doc covers and when to read it"],
+    );
   }
   return s;
 }
@@ -107,7 +117,9 @@ export function initCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     help: [
       `Run \`docs-axi new <section> "<title>" --summary "<one line>"\` to add a doc. Sections:\n${layoutGuideLines(ctx.config.layout)}`,
       ...(ctx.config.layout.adr
-        ? ['Run `docs-axi adr add "<title>" --summary "<one line>"` to record a decision']
+        ? [
+            'Run `docs-axi adr add "<title>" --summary "<one line>"` to record a decision',
+          ]
         : []),
     ],
   };
@@ -128,7 +140,8 @@ export const NEW_SPEC: CmdSpec = {
   flags: { ...NEW_FLAGS, "--status": "string" },
   min: 2,
   max: 2,
-  usage: 'docs-axi new <section> "<title>" --summary "<one line>" [--slug <s>] [--tags a,b] [--body <t> | --body-file <path|->]',
+  usage:
+    'docs-axi new <section> "<title>" --summary "<one line>" [--slug <s>] [--tags a,b] [--body <t> | --body-file <path|->]',
   help: `usage: docs-axi new <section> "<title>" --summary "<one line>" [flags]
 Create a doc from a template and regenerate the index.
 section: any configured section name (the ADR section gets the next ADR number)
@@ -155,7 +168,8 @@ export const ADR_SPEC: CmdSpec = {
   },
   min: 1,
   max: 1,
-  usage: 'docs-axi adr add "<title>" --summary "<one line>" [--slug <s>] [--tags a,b] [--status <s>]',
+  usage:
+    'docs-axi adr add "<title>" --summary "<one line>" [--slug <s>] [--tags a,b] [--status <s>]',
   help: `usage: docs-axi adr add "<title>" --summary "<one line>" [flags]
 Alias for creating a doc in the configured ADR section. Picks the next ADR number (NNNN-slug.md),
 status proposed. Same flags as \`new\`, plus:
@@ -169,14 +183,23 @@ examples:
 export function requireAdrSection(ctx: Ctx, command: string): string {
   const adr = ctx.config.layout.adr;
   if (adr === undefined) {
-    throw new AxiError(`${command} requires an ADR section`, "VALIDATION_ERROR", [
-      'Set `docs.adr = "<section>"` in `.plan-axi.toml` to enable ADR commands',
-    ]);
+    throw new AxiError(
+      `${command} requires an ADR section`,
+      "VALIDATION_ERROR",
+      [
+        'Set `docs.adr = "<section>"` in `.plan-axi.toml` to enable ADR commands',
+      ],
+    );
   }
   return adr;
 }
 
-function createDoc(ctx: Ctx, section: string, titleRaw: string, p: Parsed): AxiStructuredOutput {
+function createDoc(
+  ctx: Ctx,
+  section: string,
+  titleRaw: string,
+  p: Parsed,
+): AxiStructuredOutput {
   if (!isSectionIn(ctx.config.layout, section)) {
     throw new AxiError(`unknown section ${section}`, "VALIDATION_ERROR", [
       `Sections:\n${layoutGuideLines(ctx.config.layout)}`,
@@ -202,25 +225,36 @@ function createDoc(ctx: Ctx, section: string, titleRaw: string, p: Parsed): AxiS
   const tags = tagsRaw === undefined ? [] : parseTags(tagsRaw);
   const statusRaw = flagStr(p, "--status");
   if (statusRaw !== undefined && !isAdr) {
-    throw new AxiError("--status applies to the ADR section only", "VALIDATION_ERROR");
+    throw new AxiError(
+      "--status applies to the ADR section only",
+      "VALIDATION_ERROR",
+    );
   }
   const status = isAdr ? checkStatus(statusRaw ?? "proposed") : undefined;
 
   const docs = loadDocs(ctx);
   const num = isAdr ? nextAdrNumber(docs) : undefined;
-  const file = num === undefined ? `${slug}.md` : `${String(num).padStart(4, "0")}-${slug}.md`;
+  const file =
+    num === undefined
+      ? `${slug}.md`
+      : `${String(num).padStart(4, "0")}-${slug}.md`;
   const path = `${section}/${file}`;
   const clash = docs.find((d) => d.path.toLowerCase() === path.toLowerCase());
   if (clash) {
-    return { created: `${clash.path} already exists (no-op)`, help: [`Run \`docs-axi show ${clash.path}\``] };
+    return {
+      created: `${clash.path} already exists (no-op)`,
+      help: [`Run \`docs-axi show ${clash.path}\``],
+    };
   }
   let body = isAdr ? adrBody(title) : docBody(title);
   const given = readBodyInput(p, false);
   if (given !== undefined) {
     if (parseDoc(given).hasFrontmatter) {
-      throw new AxiError("body must not contain frontmatter", "VALIDATION_ERROR", [
-        "Pass the body only; docs-axi writes the frontmatter",
-      ]);
+      throw new AxiError(
+        "body must not contain frontmatter",
+        "VALIDATION_ERROR",
+        ["Pass the body only; docs-axi writes the frontmatter"],
+      );
     }
     body = given;
   }
@@ -231,10 +265,18 @@ function createDoc(ctx: Ctx, section: string, titleRaw: string, p: Parsed): AxiS
       ["Consequences", flagStr(p, "--consequences")],
     ];
     if (parts.some(([, v]) => v !== undefined) && given !== undefined) {
-      throw new AxiError("use either a body or --context/--decision/--consequences", "VALIDATION_ERROR");
+      throw new AxiError(
+        "use either a body or --context/--decision/--consequences",
+        "VALIDATION_ERROR",
+      );
     }
     for (const [name, v] of parts) {
-      if (v !== undefined) body = editSection(body, { mode: "write", selector: name, text: v.replace(/\r\n/g, "\n") }).next;
+      if (v !== undefined)
+        body = editSection(body, {
+          mode: "write",
+          selector: name,
+          text: v.replace(/\r\n/g, "\n"),
+        }).next;
     }
   }
   const fields: Record<string, FmValue | undefined> = {
@@ -264,7 +306,12 @@ export function newCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 
 export function adrAddCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(ADR_SPEC, args);
-  return createDoc(ctx, requireAdrSection(ctx, "adr add"), p.pos[0] as string, p);
+  return createDoc(
+    ctx,
+    requireAdrSection(ctx, "adr add"),
+    p.pos[0] as string,
+    p,
+  );
 }
 
 // ---------------------------------------------------------------- update
@@ -279,7 +326,8 @@ export const UPDATE_SPEC: CmdSpec = {
   },
   min: 1,
   max: 1,
-  usage: "docs-axi update <path|adr-number> [--title <t>] [--summary <s>] [--tags a,b] [--status <s>]",
+  usage:
+    "docs-axi update <path|adr-number> [--title <t>] [--summary <s>] [--tags a,b] [--status <s>]",
   help: `usage: docs-axi update <path|adr-number> [flags]
 Edit frontmatter only (edit the body with write or append) and regenerate the index.
 Idempotent: unchanged values report a no-op.
@@ -302,21 +350,30 @@ export function updateCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const summary = flagStr(p, "--summary");
   const tags = flagStr(p, "--tags");
   const status = flagStr(p, "--status");
-  const adrSection = status !== undefined ? requireAdrSection(ctx, "update --status") : undefined;
-  if (title !== undefined) changes["title"] = requireSingleLine("--title", title);
+  const adrSection =
+    status !== undefined
+      ? requireAdrSection(ctx, "update --status")
+      : undefined;
+  if (title !== undefined)
+    changes["title"] = requireSingleLine("--title", title);
   if (summary !== undefined) changes["summary"] = checkSummary(summary);
   if (tags !== undefined) {
     const list = parseTags(tags);
     changes["tags"] = list.length > 0 ? list : undefined;
   }
   if (Object.keys(changes).length === 0 && status === undefined) {
-    throw new AxiError("nothing to update", "VALIDATION_ERROR", [`usage: ${UPDATE_SPEC.usage}`]);
+    throw new AxiError("nothing to update", "VALIDATION_ERROR", [
+      `usage: ${UPDATE_SPEC.usage}`,
+    ]);
   }
   const docs = loadDocs(ctx);
   const d = resolveDocPath(ctx, p.pos[0] as string, docs);
   if (status !== undefined) {
     if (!isAdrSection(ctx.config.layout, d.section)) {
-      throw new AxiError(`--status applies to ${adrSection} only`, "VALIDATION_ERROR");
+      throw new AxiError(
+        `--status applies to ${adrSection} only`,
+        "VALIDATION_ERROR",
+      );
     }
     changes["status"] = checkStatus(status);
   }
@@ -329,7 +386,9 @@ export function updateCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   writeText(abs, after);
   return {
     update: `${d.path} frontmatter updated`,
-    fields: Object.keys(changes).concat(status !== undefined && !("status" in changes) ? ["status"] : []),
+    fields: Object.keys(changes).concat(
+      status !== undefined && !("status" in changes) ? ["status"] : [],
+    ),
     index: reindex(ctx),
   };
 }
@@ -351,13 +410,18 @@ example:
 `,
 };
 
-export function supersedeCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
+export function supersedeCommand(
+  ctx: Ctx,
+  args: string[],
+): AxiStructuredOutput {
   const p = parseArgs(SUPERSEDE_SPEC, args);
   requireDocsDir(ctx);
   requireAdrSection(ctx, "supersede");
   const byRaw = flagStr(p, "--by");
   if (byRaw === undefined) {
-    throw new AxiError("--by is required", "VALIDATION_ERROR", [`usage: ${SUPERSEDE_SPEC.usage}`]);
+    throw new AxiError("--by is required", "VALIDATION_ERROR", [
+      `usage: ${SUPERSEDE_SPEC.usage}`,
+    ]);
   }
   const docs = loadDocs(ctx);
   const oldDoc = resolveDocPath(ctx, p.pos[0] as string, docs);
@@ -378,7 +442,9 @@ export function supersedeCommand(ctx: Ctx, args: string[]): AxiStructuredOutput 
     throw new AxiError(
       `ADR ${oldNum} is already superseded by ${oldDoc.supersededBy}`,
       "CONFLICT",
-      [`Supersede ${oldDoc.supersededBy} instead, or fix the frontmatter by hand`],
+      [
+        `Supersede ${oldDoc.supersededBy} instead, or fix the frontmatter by hand`,
+      ],
     );
   }
   const supersedes = newDoc.supersedes.includes(oldNum)
@@ -388,12 +454,17 @@ export function supersedeCommand(ctx: Ctx, args: string[]): AxiStructuredOutput 
   const newPath = join(ctx.docsDir, newDoc.path);
   const oldBefore = readText(oldPath);
   const newBefore = readText(newPath);
-  const oldAfter = setFrontmatter(oldBefore, { status: "superseded", "superseded-by": newNum });
+  const oldAfter = setFrontmatter(oldBefore, {
+    status: "superseded",
+    "superseded-by": newNum,
+  });
   const newAfter = setFrontmatter(newBefore, {
     supersedes: supersedes.length === 1 ? supersedes[0] : supersedes,
   });
   if (oldAfter === oldBefore && newAfter === newBefore) {
-    return { supersede: `ADR ${oldNum} already superseded by ${newNum} (no-op)` };
+    return {
+      supersede: `ADR ${oldNum} already superseded by ${newNum} (no-op)`,
+    };
   }
   writeText(oldPath, oldAfter);
   writeText(newPath, newAfter);

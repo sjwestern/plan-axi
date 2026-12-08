@@ -12,11 +12,15 @@ export function loadGuidance(root: string): Guidance {
   const tiers = { small: [], standard: [], deep: [] } as Guidance["tiers"];
   for (const t of TIERS) {
     const v = raw[`propose.tiers.${t}`];
-    if (Array.isArray(v)) tiers[t] = v.filter((x): x is string => typeof x === "string" && x.trim() !== "").map((x) => x.trim());
+    if (Array.isArray(v))
+      tiers[t] = v
+        .filter((x): x is string => typeof x === "string" && x.trim() !== "")
+        .map((x) => x.trim());
     else if (typeof v === "string" && v.trim() !== "") tiers[t] = [v.trim()];
   }
   const d = raw["propose.default_tier"];
   const g: Guidance = { tiers };
-  if (typeof d === "string" && (TIERS as readonly string[]).includes(d.trim())) g.default_tier = d.trim();
+  if (typeof d === "string" && (TIERS as readonly string[]).includes(d.trim()))
+    g.default_tier = d.trim();
   return g;
 }

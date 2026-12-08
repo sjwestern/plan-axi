@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { relative, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import type { AxiStructuredOutput } from "../types.js";
-import { flagBool, parseArgs, type CmdSpec } from "../args.js";
-import { adrInfos, adrToken, checkRefs, type AdrInfo } from "../adrrefs.js";
+import { type AdrInfo, adrInfos, adrToken, checkRefs } from "../adrrefs.js";
+import { type CmdSpec, flagBool, parseArgs } from "../args.js";
 import { readText, toPosix, writeText } from "../fsutil.js";
-import { loadDocs, requireDocsDir, type Ctx } from "../model.js";
-import { requireAdrSection } from "./write.js";
+import { type Ctx, loadDocs, requireDocsDir } from "../model.js";
+import type { AxiStructuredOutput } from "../types.js";
 import { mdFiles } from "./adrrenumber.js";
+import { requireAdrSection } from "./write.js";
 
 export const FIXREFS_SPEC: CmdSpec = {
   name: "adr fix-refs",
@@ -27,8 +27,10 @@ Every rewrite is listed as file:line before -> after. After writing, the result 
 Re-running on a clean repo is a no-op.`,
 };
 
-const REF_RE = /(?<![\w-])ADR(?:-(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)|[ -](\d+)(?![\w]))/g;
-const CHANGE_PATH_RE = /specs\/changes\/(?:active|archived)\/[a-z0-9][^\s`)\]'"<>]*/;
+const REF_RE =
+  /(?<![\w-])ADR(?:-(\d{4})-([a-z0-9]+(?:-[a-z0-9]+)*)|[ -](\d+)(?![\w]))/g;
+const CHANGE_PATH_RE =
+  /specs\/changes\/(?:active|archived)\/[a-z0-9][^\s`)\]'"<>]*/;
 const CHANGE_REF_RE = /(?<![\w-])change:[a-z0-9][a-z0-9-]*/;
 const pad = (n: number): string => String(n).padStart(4, "0");
 
@@ -39,7 +41,8 @@ interface Change {
   to: string;
 }
 
-const DESCRIBES_FORM_RE = /\b(bare|e\.g\.|for example|for instance|such as)\b|["\u201c\u201d]/i;
+const DESCRIBES_FORM_RE =
+  /\b(bare|e\.g\.|for example|for instance|such as)\b|["\u201c\u201d]/i;
 
 interface Unresolved {
   file: string;
@@ -48,10 +51,15 @@ interface Unresolved {
   candidates: string[];
 }
 
-function resolveToken(m: RegExpExecArray, adrs: AdrInfo[]): { to?: string; candidates: string[] } {
+function resolveToken(
+  m: RegExpExecArray,
+  adrs: AdrInfo[],
+): { to?: string; candidates: string[] } {
   if (m[3] !== undefined) {
     const hits = adrs.filter((a) => a.number === Number(m[3]));
-    return hits.length === 1 ? { to: adrToken(hits[0] as AdrInfo), candidates: [] } : { candidates: hits.map(adrToken) };
+    return hits.length === 1
+      ? { to: adrToken(hits[0] as AdrInfo), candidates: [] }
+      : { candidates: hits.map(adrToken) };
   }
   const num = Number(m[1]);
   const slug = m[2] as string;
@@ -59,7 +67,8 @@ function resolveToken(m: RegExpExecArray, adrs: AdrInfo[]): { to?: string; candi
   const bySlug = adrs.filter((a) => a.slug === slug);
   const exact = byNum.find((a) => a.slug === slug);
   if (exact) return { to: adrToken(exact), candidates: [] };
-  if (bySlug.length === 1 && byNum.length === 0) return { to: adrToken(bySlug[0] as AdrInfo), candidates: [] };
+  if (bySlug.length === 1 && byNum.length === 0)
+    return { to: adrToken(bySlug[0] as AdrInfo), candidates: [] };
   return { candidates: [...byNum, ...bySlug].map(adrToken) };
 }
 
@@ -68,7 +77,12 @@ function fixText(
   text: string,
   adrs: AdrInfo[],
   file: string,
-): { out: string; changes: Change[]; unresolved: Unresolved[]; review: Unresolved[] } {
+): {
+  out: string;
+  changes: Change[];
+  unresolved: Unresolved[];
+  review: Unresolved[];
+} {
   const unresolved: Unresolved[] = [];
   const review: Unresolved[] = [];
   const changes: Change[] = [];
@@ -82,19 +96,31 @@ function fixText(
     return line
       .split(/(`[^`]*`)/)
       .map((seg) => {
-        if (seg.startsWith("`") && seg.endsWith("`") && seg.length > 1) return seg;
+        if (seg.startsWith("`") && seg.endsWith("`") && seg.length > 1)
+          return seg;
         return seg.replace(REF_RE, (...a) => {
           const m = a.slice(0, a.length - 2) as unknown as RegExpExecArray;
           const r = resolveToken(m, adrs);
-          if (r.to !== undefined && r.to !== m[0] && m[3] !== undefined && DESCRIBES_FORM_RE.test(line)) {
+          if (
+            r.to !== undefined &&
+            r.to !== m[0] &&
+            m[3] !== undefined &&
+            DESCRIBES_FORM_RE.test(line)
+          ) {
             review.push({ file, line: i + 1, ref: m[0], candidates: [r.to] });
             return m[0];
           }
           if (r.to === undefined) {
-            unresolved.push({ file, line: i + 1, ref: m[0], candidates: r.candidates });
+            unresolved.push({
+              file,
+              line: i + 1,
+              ref: m[0],
+              candidates: r.candidates,
+            });
             return m[0];
           }
-          if (r.to !== m[0]) changes.push({ file, line: i + 1, from: m[0], to: r.to });
+          if (r.to !== m[0])
+            changes.push({ file, line: i + 1, from: m[0], to: r.to });
           return r.to;
         });
       })
@@ -111,7 +137,10 @@ function dirtyFiles(root: string, files: string[]): string[] {
       encoding: "utf8",
       stdio: ["ignore", "pipe", "ignore"],
     });
-    return out.split("\n").filter((l) => l !== "").map((l) => l.slice(3));
+    return out
+      .split("\n")
+      .filter((l) => l !== "")
+      .map((l) => l.slice(3));
   } catch {
     return []; // not a git repo: nothing to protect
   }
@@ -123,14 +152,20 @@ function problemToken(detail: string): string {
   return q ? (q[1] as string) : detail.slice(0, detail.indexOf(":"));
 }
 
-export function adrFixRefsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
+export function adrFixRefsCommand(
+  ctx: Ctx,
+  args: string[],
+): AxiStructuredOutput {
   const p = parseArgs(FIXREFS_SPEC, args);
   requireAdrSection(ctx, "adr fix-refs");
   requireDocsDir(ctx);
   const dry = flagBool(p, "--dry-run");
   const force = flagBool(p, "--force");
   const adrs = adrInfos(loadDocs(ctx));
-  if (adrs.length === 0) throw new AxiError("No ADRs found", "NOT_FOUND", ["Run `docs-axi adr add` first"]);
+  if (adrs.length === 0)
+    throw new AxiError("No ADRs found", "NOT_FOUND", [
+      "Run `docs-axi adr add` first",
+    ]);
 
   const areas: [string, string][] = [
     ["docs", ctx.docsDir],
@@ -142,7 +177,13 @@ export function adrFixRefsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput
   const review: Unresolved[] = [];
   const changes: Change[] = [];
   const docsToChanges: string[] = [];
-  const writes: { abs: string; rel: string; text: string; out: string; accounted: Set<string> }[] = [];
+  const writes: {
+    abs: string;
+    rel: string;
+    text: string;
+    out: string;
+    accounted: Set<string>;
+  }[] = [];
   for (const [area, dir] of areas) {
     const files: string[] = [];
     mdFiles(dir, files);
@@ -153,22 +194,35 @@ export function adrFixRefsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput
       unresolved.push(...r.unresolved);
       review.push(...r.review);
       changes.push(...r.changes);
-      if (area === "docs" && (CHANGE_PATH_RE.test(text) || CHANGE_REF_RE.test(text))) docsToChanges.push(rel);
+      if (
+        area === "docs" &&
+        (CHANGE_PATH_RE.test(text) || CHANGE_REF_RE.test(text))
+      )
+        docsToChanges.push(rel);
       if (r.out !== text) {
         fixedBy[area] = (fixedBy[area] ?? 0) + r.changes.length;
-        const accounted = new Set([...r.unresolved, ...r.review].map((u) => u.ref));
+        const accounted = new Set(
+          [...r.unresolved, ...r.review].map((u) => u.ref),
+        );
         writes.push({ abs: f, rel, text, out: r.out, accounted });
       }
     }
   }
 
   if (!dry && !force) {
-    const dirty = dirtyFiles(ctx.root, writes.map((w) => w.rel));
+    const dirty = dirtyFiles(
+      ctx.root,
+      writes.map((w) => w.rel),
+    );
     if (dirty.length > 0) {
-      throw new AxiError(`${dirty.length} file(s) to rewrite have uncommitted changes`, "CONFLICT", [
-        `Commit or stash: ${dirty.slice(0, 5).join(", ")}${dirty.length > 5 ? ", ..." : ""}`,
-        "Or re-run with --force, or use --dry-run to preview",
-      ]);
+      throw new AxiError(
+        `${dirty.length} file(s) to rewrite have uncommitted changes`,
+        "CONFLICT",
+        [
+          `Commit or stash: ${dirty.slice(0, 5).join(", ")}${dirty.length > 5 ? ", ..." : ""}`,
+          "Or re-run with --force, or use --dry-run to preview",
+        ],
+      );
     }
   }
   if (!dry) for (const w of writes) writeText(w.abs, w.out);
@@ -177,7 +231,8 @@ export function adrFixRefsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput
   const verifyFailed: { file: string; problem: string }[] = [];
   for (const w of writes) {
     for (const prob of checkRefs(w.out, adrs)) {
-      if (!w.accounted.has(problemToken(prob.detail))) verifyFailed.push({ file: w.rel, problem: prob.detail });
+      if (!w.accounted.has(problemToken(prob.detail)))
+        verifyFailed.push({ file: w.rel, problem: prob.detail });
     }
   }
 
@@ -189,29 +244,50 @@ export function adrFixRefsCommand(ctx: Ctx, args: string[]): AxiStructuredOutput
         : `${dry ? "would fix" : "fixed"} ${total} ref(s) in ${writes.length} file(s)`,
     fixed: fixedBy,
   };
-  if (changes.length > 0) out["changes"] = changes.map((c) => `${c.file}:${c.line}  ${c.from} -> ${c.to}`);
+  if (changes.length > 0)
+    out["changes"] = changes.map(
+      (c) => `${c.file}:${c.line}  ${c.from} -> ${c.to}`,
+    );
   if (unresolved.length > 0) {
     out["unresolved"] = unresolved.map((u) => ({
       file: u.file,
       line: u.line,
       ref: u.ref,
-      candidates: u.candidates.length > 0 ? u.candidates.join(" | ") : "(no matching ADR)",
+      candidates:
+        u.candidates.length > 0
+          ? u.candidates.join(" | ")
+          : "(no matching ADR)",
     }));
   }
   if (review.length > 0) {
-    out["review"] = review.map((u) => ({ file: u.file, line: u.line, ref: u.ref, would_become: u.candidates.join(" | ") }));
+    out["review"] = review.map((u) => ({
+      file: u.file,
+      line: u.line,
+      ref: u.ref,
+      would_become: u.candidates.join(" | "),
+    }));
   }
   if (verifyFailed.length > 0) out["verify_failed"] = verifyFailed;
-  if (unresolved.length > 0 || review.length > 0 || verifyFailed.length > 0) process.exitCode = 1;
+  if (unresolved.length > 0 || review.length > 0 || verifyFailed.length > 0)
+    process.exitCode = 1;
   if (docsToChanges.length > 0) out["docs_reference_changes"] = docsToChanges;
   const help: string[] = [];
   if (unresolved.some((u) => u.candidates.length > 1)) {
-    help.push("Duplicate ADR numbers: run `docs-axi adr renumber <ref>` on one, then re-run fix-refs");
+    help.push(
+      "Duplicate ADR numbers: run `docs-axi adr renumber <ref>` on one, then re-run fix-refs",
+    );
   }
-  if (unresolved.length > 0) help.push("Edit unresolved refs by hand to ADR-NNNN-slug, then re-run");
-  if (review.length > 0) help.push("Review lines describe ref forms: wrap examples in backticks, or write the full ref by hand");
-  if (docsToChanges.length > 0) help.push("Docs must not reference changes: reword those docs by hand");
-  help.push(dry ? "Run without --dry-run to write" : "Run `docs-axi check` to verify");
+  if (unresolved.length > 0)
+    help.push("Edit unresolved refs by hand to ADR-NNNN-slug, then re-run");
+  if (review.length > 0)
+    help.push(
+      "Review lines describe ref forms: wrap examples in backticks, or write the full ref by hand",
+    );
+  if (docsToChanges.length > 0)
+    help.push("Docs must not reference changes: reword those docs by hand");
+  help.push(
+    dry ? "Run without --dry-run to write" : "Run `docs-axi check` to verify",
+  );
   out["help"] = help;
   return out;
 }

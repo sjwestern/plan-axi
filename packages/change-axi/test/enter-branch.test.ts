@@ -13,7 +13,12 @@ let wt: string;
 let oldPath: string | undefined;
 let oldXdg: string | undefined;
 
-const git = (cwd: string, ...a: string[]): string => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const git = (cwd: string, ...a: string[]): string =>
+  execFileSync("git", a, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 const ctx = (): { root: string } => ({ root: dir });
 const hasBranch = (b: string): boolean => {
   try {
@@ -28,10 +33,21 @@ const commit = (cwd: string, file: string): void => {
   git(cwd, "add", file);
   git(cwd, "commit", "-q", "-m", file);
 };
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
@@ -87,7 +103,9 @@ describe("leaseWorktree with an existing branch", () => {
     commit(dir, "b.txt");
     const w = leaseWorktree(ctx(), S);
     expect(git(w.path, "branch", "--show-current")).toBe(S);
-    expect(git(w.path, "rev-parse", "HEAD")).toBe(git(dir, "rev-parse", "main"));
+    expect(git(w.path, "rev-parse", "HEAD")).toBe(
+      git(dir, "rev-parse", "main"),
+    );
   });
 
   it("switches to a branch with commits and keeps them", () => {

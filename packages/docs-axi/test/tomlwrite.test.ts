@@ -2,7 +2,13 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { applyTomlEdit, quote, removeKey, removeTable, upsertKey } from "../src/tomlwrite.js";
+import {
+  applyTomlEdit,
+  quote,
+  removeKey,
+  removeTable,
+  upsertKey,
+} from "../src/tomlwrite.js";
 
 let dir: string;
 beforeEach(() => {
@@ -35,15 +41,27 @@ describe("tomlwrite", () => {
 
   it("applyTomlEdit treats ENOENT as empty, keeps CRLF, and validates before writing", () => {
     const path = join(dir, "c.toml");
-    applyTomlEdit(path, (l) => upsertKey(l, "a", "k", "1"), () => {});
+    applyTomlEdit(
+      path,
+      (l) => upsertKey(l, "a", "k", "1"),
+      () => {},
+    );
     expect(readFileSync(path, "utf8")).toBe("\n[a]\nk = 1");
     writeFileSync(path, "[a]\r\nk = 1\r\n", "utf8");
-    applyTomlEdit(path, (l) => upsertKey(l, "a", "k", "2"), () => {});
+    applyTomlEdit(
+      path,
+      (l) => upsertKey(l, "a", "k", "2"),
+      () => {},
+    );
     expect(readFileSync(path, "utf8")).toBe("[a]\r\nk = 2\r\n");
     expect(() =>
-      applyTomlEdit(path, (l) => upsertKey(l, "a", "k", "3"), () => {
-        throw new Error("bad");
-      }),
+      applyTomlEdit(
+        path,
+        (l) => upsertKey(l, "a", "k", "3"),
+        () => {
+          throw new Error("bad");
+        },
+      ),
     ).toThrow("bad");
     expect(readFileSync(path, "utf8")).toBe("[a]\r\nk = 2\r\n");
   });

@@ -1,7 +1,7 @@
 import { AxiError } from "axi-sdk-js";
+import { type CmdSpec, parseArgs } from "docs-axi/lib/args";
 import type { AxiStructuredOutput } from "docs-axi/lib/types";
-import { parseArgs, type CmdSpec } from "docs-axi/lib/args";
-import { resolveChange, type Ctx } from "./change.js";
+import { type Ctx, resolveChange } from "./change.js";
 
 export const WHERE_SPEC: CmdSpec = {
   name: "where",
@@ -19,7 +19,11 @@ export function whereCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const p = parseArgs(WHERE_SPEC, args);
   const slug = p.pos[0] as string;
   const r = resolveChange(ctx, slug);
-  if (!r) throw new AxiError(`change "${slug}" not found in active, archived or backlog`, "NOT_FOUND");
+  if (!r)
+    throw new AxiError(
+      `change "${slug}" not found in active, archived or backlog`,
+      "NOT_FOUND",
+    );
   if (r.rel) return { change: slug, state: r.state, path: r.rel };
   return { change: slug, state: r.state, ...(r.kind ? { kind: r.kind } : {}) };
 }

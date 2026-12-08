@@ -9,7 +9,12 @@ const S = "demo-change";
 let dir: string;
 let bin: string;
 let oldPath: string | undefined;
-const git = (cwd: string, ...a: string[]): string => execFileSync("git", a, { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+const git = (cwd: string, ...a: string[]): string =>
+  execFileSync("git", a, {
+    cwd,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  }).trim();
 const ctx = (): { root: string } => ({ root: dir });
 const commit = (cwd: string, file: string): void => {
   writeFileSync(join(cwd, file), file);
@@ -33,7 +38,10 @@ beforeEach(() => {
   git(dir, "config", "user.name", "t");
   commit(dir, "a.txt");
   // Failing fake treehouse: status is empty, get prints progress noise then fails.
-  writeFileSync(join(bin, "treehouse"), `#!/bin/sh\nif [ "$1" = status ]; then exit 0; fi\necho "setting up worktree" >&2\necho "boom: pool exhausted" >&2\nexit 1\n`);
+  writeFileSync(
+    join(bin, "treehouse"),
+    `#!/bin/sh\nif [ "$1" = status ]; then exit 0; fi\necho "setting up worktree" >&2\necho "boom: pool exhausted" >&2\nexit 1\n`,
+  );
   chmodSync(join(bin, "treehouse"), 0o755);
   oldPath = process.env["PATH"];
   process.env["PATH"] = `${bin}${delimiter}${oldPath ?? ""}`;

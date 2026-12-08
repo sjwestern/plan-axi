@@ -2,14 +2,30 @@ import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { docsConfigProblems, parseToml, type Value } from "docs-axi/lib/config";
-import { applyTomlEdit, quote, removeKey, removeTable, upsertKey } from "docs-axi/lib/tomlwrite";
-import type { AxiStructuredOutput } from "docs-axi/lib/types";
 import type { CmdSpec } from "docs-axi/lib/args";
-import { PI_THINKING_FALLBACK, checkProfile, type AgentProfile, type CheckResult } from "./agent.js";
+import { docsConfigProblems, parseToml, type Value } from "docs-axi/lib/config";
+import {
+  applyTomlEdit,
+  quote,
+  removeKey,
+  removeTable,
+  upsertKey,
+} from "docs-axi/lib/tomlwrite";
+import type { AxiStructuredOutput } from "docs-axi/lib/types";
+import {
+  type AgentProfile,
+  type CheckResult,
+  checkProfile,
+  PI_THINKING_FALLBACK,
+} from "./agent.js";
 import type { Ctx } from "./change.js";
-import { checkMerged, checkText, type ConfigFile, type ConfigProblem } from "./configcheck.js";
 import { TOKEN, WORD } from "./commitstyle.js";
+import {
+  type ConfigFile,
+  type ConfigProblem,
+  checkMerged,
+  checkText,
+} from "./configcheck.js";
 import { planConfigProblems, readPlanConfig } from "./planconfig.js";
 import { TIERS } from "./spec.js";
 
@@ -34,8 +50,18 @@ const FLAGS: Record<string, "string" | "boolean"> = {
   "--force": "boolean",
   "--verify": "boolean",
 };
-const REPEATABLE = new Set(["--tier", "--rule", "--clear-rules", "--unset-tier"]);
-const PROFILE_FIELDS = ["--harness", "--model", "--effort", "--command"] as const;
+const REPEATABLE = new Set([
+  "--tier",
+  "--rule",
+  "--clear-rules",
+  "--unset-tier",
+]);
+const PROFILE_FIELDS = [
+  "--harness",
+  "--model",
+  "--effort",
+  "--command",
+] as const;
 
 export const CONFIG_SPEC: CmdSpec = {
   name: "config",
@@ -76,23 +102,39 @@ function parseFlags(args: string[]): Flags {
   const out: Flags = {};
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    if (!arg.startsWith("--")) throw new AxiError(`unexpected argument ${arg}`, "VALIDATION_ERROR", [`usage: ${CONFIG_SPEC.usage}`]);
+    if (!arg.startsWith("--"))
+      throw new AxiError(`unexpected argument ${arg}`, "VALIDATION_ERROR", [
+        `usage: ${CONFIG_SPEC.usage}`,
+      ]);
     const eq = arg.indexOf("=");
     const name = eq < 0 ? arg : arg.slice(0, eq);
     const kind = FLAGS[name];
     if (kind === undefined) {
-      throw new AxiError(`unknown flag ${name} for \`config\``, "VALIDATION_ERROR", [`valid flags: ${Object.keys(FLAGS).join(", ")}`]);
+      throw new AxiError(
+        `unknown flag ${name} for \`config\``,
+        "VALIDATION_ERROR",
+        [`valid flags: ${Object.keys(FLAGS).join(", ")}`],
+      );
     }
     let value = "true";
     if (kind === "string") {
       const v = eq >= 0 ? arg.slice(eq + 1) : args[++i];
-      if (v === undefined || (eq < 0 && v.startsWith("--"))) throw new AxiError(`${name} requires a value`, "VALIDATION_ERROR");
-      if (v.trim() === "" && name !== "--commit-scope") throw new AxiError(`${name} requires a non-empty value`, "VALIDATION_ERROR");
-      if (/[\r\n]/.test(v)) throw new AxiError(`${name} must be a single line`, "VALIDATION_ERROR");
+      if (v === undefined || (eq < 0 && v.startsWith("--")))
+        throw new AxiError(`${name} requires a value`, "VALIDATION_ERROR");
+      if (v.trim() === "" && name !== "--commit-scope")
+        throw new AxiError(
+          `${name} requires a non-empty value`,
+          "VALIDATION_ERROR",
+        );
+      if (/[\r\n]/.test(v))
+        throw new AxiError(`${name} must be a single line`, "VALIDATION_ERROR");
       value = v;
-    } else if (eq >= 0) throw new AxiError(`${name} does not take a value`, "VALIDATION_ERROR");
-    const list = (out[name] ??= []);
-    if (list.length > 0 && !REPEATABLE.has(name)) throw new AxiError(`${name} given more than once`, "VALIDATION_ERROR");
+    } else if (eq >= 0)
+      throw new AxiError(`${name} does not take a value`, "VALIDATION_ERROR");
+    out[name] ??= [];
+    const list = out[name];
+    if (list.length > 0 && !REPEATABLE.has(name))
+      throw new AxiError(`${name} given more than once`, "VALIDATION_ERROR");
     list.push(value);
   }
   return out;
@@ -100,23 +142,38 @@ function parseFlags(args: string[]): Flags {
 
 function pair(flag: string, value: string): [string, string] {
   const i = value.indexOf("=");
-  if (i < 1 || value.slice(i + 1).trim() === "") throw new AxiError(`${flag} expects <tier>=<value>, got ${value}`, "VALIDATION_ERROR");
+  if (i < 1 || value.slice(i + 1).trim() === "")
+    throw new AxiError(
+      `${flag} expects <tier>=<value>, got ${value}`,
+      "VALIDATION_ERROR",
+    );
   return [value.slice(0, i).trim(), value.slice(i + 1).trim()];
 }
 
 function tierName(flag: string, t: string): string {
-  if (!(TIERS as readonly string[]).includes(t)) throw new AxiError(`unknown tier "${t}" for ${flag}`, "VALIDATION_ERROR", [`valid tiers: ${TIERS.join(", ")}`]);
+  if (!(TIERS as readonly string[]).includes(t))
+    throw new AxiError(`unknown tier "${t}" for ${flag}`, "VALIDATION_ERROR", [
+      `valid tiers: ${TIERS.join(", ")}`,
+    ]);
   return t;
 }
 
 const NAME_RE = /^[A-Za-z0-9_-]+$/;
 const profileName = (flag: string, n: string): string => {
-  if (!NAME_RE.test(n)) throw new AxiError(`${flag} name "${n}" must match ${NAME_RE}`, "VALIDATION_ERROR");
+  if (!NAME_RE.test(n))
+    throw new AxiError(
+      `${flag} name "${n}" must match ${NAME_RE}`,
+      "VALIDATION_ERROR",
+    );
   return n;
 };
 
 function userConfigPath(): string {
-  return join(process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config"), "plan-axi", "config.toml");
+  return join(
+    process.env["XDG_CONFIG_HOME"] || join(homedir(), ".config"),
+    "plan-axi",
+    "config.toml",
+  );
 }
 
 const COMMIT: [string, string, string, RegExp, boolean][] = [
@@ -126,9 +183,14 @@ const COMMIT: [string, string, string, RegExp, boolean][] = [
   ["--commit-trailer", "trailer", "commit trailer", TOKEN, true],
 ];
 
-const WRITE_FLAGS = Object.keys(FLAGS).filter((f) => !["--verify", "--user", "--force", "--profile"].includes(f));
+const WRITE_FLAGS = Object.keys(FLAGS).filter(
+  (f) => !["--verify", "--user", "--force", "--profile"].includes(f),
+);
 
-function profileFromRaw(raw: Record<string, Value>, name: string): AgentProfile {
+function profileFromRaw(
+  raw: Record<string, Value>,
+  name: string,
+): AgentProfile {
   const p: AgentProfile = { name };
   for (const f of ["harness", "model", "effort", "command"] as const) {
     const v = raw[`apply.agents.${name}.${f}`];
@@ -141,19 +203,34 @@ function readRaw(path: string): Record<string, Value> {
   return existsSync(path) ? parseToml(readFileSync(path, "utf8"), path) : {};
 }
 
-function merge(user: Record<string, Value>, repo: Record<string, Value>): Record<string, Value> {
+function merge(
+  user: Record<string, Value>,
+  repo: Record<string, Value>,
+): Record<string, Value> {
   const out: Record<string, Value> = { ...user };
   for (const [k, v] of Object.entries(repo)) {
     const prev = out[k];
-    out[k] = Array.isArray(prev) && Array.isArray(v) ? [...prev, ...v.filter((x) => !prev.includes(x))] : v;
+    out[k] =
+      Array.isArray(prev) && Array.isArray(v)
+        ? [...prev, ...v.filter((x) => !prev.includes(x))]
+        : v;
   }
   return out;
 }
 
-const worst = (rs: CheckResult[]): CheckResult["status"] => (rs.some((r) => r.status === "invalid") ? "invalid" : rs.some((r) => r.status === "skipped") ? "skipped" : "ok");
+const worst = (rs: CheckResult[]): CheckResult["status"] =>
+  rs.some((r) => r.status === "invalid")
+    ? "invalid"
+    : rs.some((r) => r.status === "skipped")
+      ? "skipped"
+      : "ok";
 
 /** All config problems: each file alone, the merged view, and `[docs]` (located, errors and warnings). */
-function configProblems(root: string): { problems: ConfigProblem[]; files: ConfigFile[]; unparseable: boolean } {
+function configProblems(root: string): {
+  problems: ConfigProblem[];
+  files: ConfigFile[];
+  unparseable: boolean;
+} {
   const problems: ConfigProblem[] = [];
   const files: ConfigFile[] = [];
   let unparseable = false;
@@ -167,41 +244,85 @@ function configProblems(root: string): { problems: ConfigProblem[]; files: Confi
   problems.push(...checkMerged(files));
   for (const d of docsConfigProblems(root)) {
     // syntax errors are already reported by checkText
-    if (d.key === "" && problems.some((p) => p.file === d.file && p.key === "")) continue;
-    problems.push({ file: d.file, key: d.key, severity: "error", message: d.message });
+    if (d.key === "" && problems.some((p) => p.file === d.file && p.key === ""))
+      continue;
+    problems.push({
+      file: d.file,
+      key: d.key,
+      severity: "error",
+      message: d.message,
+    });
   }
   return { problems, files, unparseable };
 }
 
-function verifyRows(root: string, names: string[] | undefined): AxiStructuredOutput {
+function verifyRows(
+  root: string,
+  names: string[] | undefined,
+): AxiStructuredOutput {
   const { problems, files, unparseable } = configProblems(root);
-  const raw = files.reduce<Record<string, Value>>((acc, f) => merge(acc, f.raw), {});
+  const raw = files.reduce<Record<string, Value>>(
+    (acc, f) => merge(acc, f.raw),
+    {},
+  );
   const defined: string[] = [];
   for (const k of Object.keys(raw)) {
     if (!k.startsWith("apply.agents.")) continue;
     const rest = k.slice("apply.agents.".length);
     const i = rest.lastIndexOf(".");
-    if (i > 0 && !defined.includes(rest.slice(0, i))) defined.push(rest.slice(0, i));
+    if (i > 0 && !defined.includes(rest.slice(0, i)))
+      defined.push(rest.slice(0, i));
   }
   for (const n of names ?? []) {
-    if (!defined.includes(n)) throw new AxiError(`unknown agent profile "${n}"`, "VALIDATION_ERROR", [`Defined profiles: ${defined.join(", ") || "none"}`]);
+    if (!defined.includes(n))
+      throw new AxiError(`unknown agent profile "${n}"`, "VALIDATION_ERROR", [
+        `Defined profiles: ${defined.join(", ") || "none"}`,
+      ]);
   }
-  const rows: Array<{ profile: string; status: CheckResult["status"]; reason: string }> = [];
+  const rows: Array<{
+    profile: string;
+    status: CheckResult["status"];
+    reason: string;
+  }> = [];
   if (!unparseable) {
     for (const name of names ?? defined) {
       const prof = profileFromRaw(raw, name);
       if (!prof.harness && !prof.command) continue; // reported as a problem
       const results = checkProfile(prof);
-      const reasons = results.filter((r) => r.status !== "ok").map((r) => r.message);
-      rows.push({ profile: name, status: worst(results), reason: reasons.length > 0 ? reasons.join("; ") : results.map((r) => r.message).join("; ") });
+      const reasons = results
+        .filter((r) => r.status !== "ok")
+        .map((r) => r.message);
+      rows.push({
+        profile: name,
+        status: worst(results),
+        reason:
+          reasons.length > 0
+            ? reasons.join("; ")
+            : results.map((r) => r.message).join("; "),
+      });
     }
   }
-  if (problems.some((p) => p.severity === "error") || rows.some((r) => r.status === "invalid")) process.exitCode = 1;
+  if (
+    problems.some((p) => p.severity === "error") ||
+    rows.some((r) => r.status === "invalid")
+  )
+    process.exitCode = 1;
   const out: Record<string, unknown> = {
-    problems: problems.length === 0 ? "none" : problems.map((p) => ({ file: p.file, key: p.key, severity: p.severity, message: p.message })),
+    problems:
+      problems.length === 0
+        ? "none"
+        : problems.map((p) => ({
+            file: p.file,
+            key: p.key,
+            severity: p.severity,
+            message: p.message,
+          })),
     verify: rows.length > 0 ? rows : "no profiles defined",
   };
-  if (rows.length === 0 && defined.length === 0) out["help"] = ["Add one: change-axi config --profile <name> --harness pi --model <provider/id>"];
+  if (rows.length === 0 && defined.length === 0)
+    out["help"] = [
+      "Add one: change-axi config --profile <name> --harness pi --model <provider/id>",
+    ];
   return out as AxiStructuredOutput;
 }
 
@@ -215,16 +336,27 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 
   if (has("--verify")) {
     if (writeFlags.length > 0 || has("--user") || has("--force")) {
-      throw new AxiError(`--verify cannot be combined with ${[...writeFlags, ...["--user", "--force"].filter(has)].join(", ")}`, "VALIDATION_ERROR", ["--verify never writes"]);
+      throw new AxiError(
+        `--verify cannot be combined with ${[...writeFlags, ...["--user", "--force"].filter(has)].join(", ")}`,
+        "VALIDATION_ERROR",
+        ["--verify never writes"],
+      );
     }
     return verifyRows(ctx.root, profile === undefined ? undefined : [profile]);
   }
-  if (has("--force") && writeFlags.length === 0 && profile === undefined) throw new AxiError("--force needs a write flag", "VALIDATION_ERROR");
+  if (has("--force") && writeFlags.length === 0 && profile === undefined)
+    throw new AxiError("--force needs a write flag", "VALIDATION_ERROR");
   if (profileFieldFlags.length > 0 && profile === undefined) {
-    throw new AxiError(`${profileFieldFlags.join(", ")} need --profile <name>`, "VALIDATION_ERROR");
+    throw new AxiError(
+      `${profileFieldFlags.join(", ")} need --profile <name>`,
+      "VALIDATION_ERROR",
+    );
   }
   if (profile !== undefined && profileFieldFlags.length === 0) {
-    throw new AxiError("--profile needs --harness, --model, --effort or --command (or use --verify)", "VALIDATION_ERROR");
+    throw new AxiError(
+      "--profile needs --harness, --model, --effort or --command (or use --verify)",
+      "VALIDATION_ERROR",
+    );
   }
   const writing = writeFlags.length > 0 || profileFieldFlags.length > 0;
   const warnings: string[] = [];
@@ -233,7 +365,9 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   if (writing) {
     const user = has("--user");
     const target = user ? userConfigPath() : join(ctx.root, ".plan-axi.toml");
-    const otherRaw = user ? readRaw(join(ctx.root, ".plan-axi.toml")) : readRaw(userConfigPath());
+    const otherRaw = user
+      ? readRaw(join(ctx.root, ".plan-axi.toml"))
+      : readRaw(userConfigPath());
     const targetRaw = readRaw(target);
     const edits: Array<(lines: string[]) => void> = [];
 
@@ -241,13 +375,18 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
       const table = `apply.agents.${profileName("--profile", profile)}`;
       for (const f of PROFILE_FIELDS) {
         const v = one(f);
-        if (v !== undefined) edits.push((l) => upsertKey(l, table, f.slice(2), quote(v)));
+        if (v !== undefined)
+          edits.push((l) => upsertKey(l, table, f.slice(2), quote(v)));
       }
     }
     for (const name of flags["--remove-profile"] ?? []) {
       const table = `apply.agents.${profileName("--remove-profile", name)}`;
       edits.push((l) => {
-        if (!removeTable(l, table)) throw new AxiError(`no profile "${name}" in ${user ? "the user" : "the repo"} config`, "VALIDATION_ERROR");
+        if (!removeTable(l, table))
+          throw new AxiError(
+            `no profile "${name}" in ${user ? "the user" : "the repo"} config`,
+            "VALIDATION_ERROR",
+          );
       });
     }
     for (const v of flags["--tier"] ?? []) {
@@ -258,11 +397,18 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     for (const t of flags["--unset-tier"] ?? []) {
       tierName("--unset-tier", t);
       edits.push((l) => {
-        if (!removeKey(l, "apply.tiers", t)) throw new AxiError(`tier "${t}" is not mapped in ${user ? "the user" : "the repo"} config`, "VALIDATION_ERROR");
+        if (!removeKey(l, "apply.tiers", t))
+          throw new AxiError(
+            `tier "${t}" is not mapped in ${user ? "the user" : "the repo"} config`,
+            "VALIDATION_ERROR",
+          );
       });
     }
-    const cleared = new Set((flags["--clear-rules"] ?? []).map((t) => tierName("--clear-rules", t)));
-    for (const t of cleared) edits.push((l) => void removeKey(l, "propose.tiers", t));
+    const cleared = new Set(
+      (flags["--clear-rules"] ?? []).map((t) => tierName("--clear-rules", t)),
+    );
+    for (const t of cleared)
+      edits.push((l) => void removeKey(l, "propose.tiers", t));
     const ruleAdds = new Map<string, string[]>();
     for (const v of flags["--rule"] ?? []) {
       const [t, text] = pair("--rule", v);
@@ -273,18 +419,38 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     }
     for (const [t, add] of ruleAdds) {
       const prev = cleared.has(t) ? undefined : targetRaw[`propose.tiers.${t}`];
-      const existing = Array.isArray(prev) ? prev : typeof prev === "string" && prev.trim() !== "" ? [prev] : [];
+      const existing = Array.isArray(prev)
+        ? prev
+        : typeof prev === "string" && prev.trim() !== ""
+          ? [prev]
+          : [];
       const all = [...existing, ...add.filter((x) => !existing.includes(x))];
-      edits.push((l) => upsertKey(l, "propose.tiers", t, `[${all.map(quote).join(", ")}]`));
+      edits.push((l) =>
+        upsertKey(l, "propose.tiers", t, `[${all.map(quote).join(", ")}]`),
+      );
     }
     const dt = one("--default-tier");
-    if (dt !== undefined) edits.push((l) => upsertKey(l, "propose", "default_tier", quote(tierName("--default-tier", dt))));
+    if (dt !== undefined)
+      edits.push((l) =>
+        upsertKey(
+          l,
+          "propose",
+          "default_tier",
+          quote(tierName("--default-tier", dt)),
+        ),
+      );
     const agent = one("--agent");
-    if (agent !== undefined) edits.push((l) => upsertKey(l, "apply", "agent", quote(agent)));
+    if (agent !== undefined)
+      edits.push((l) => upsertKey(l, "apply", "agent", quote(agent)));
     for (const [flag, key, label, re, allowEmpty] of COMMIT) {
       const v = one(flag);
       if (v === undefined) continue;
-      if (v === "" ? !allowEmpty : !re.test(v)) throw new AxiError(`invalid ${label} ${JSON.stringify(v)}`, "VALIDATION_ERROR", [`${flag} must match ${re}${allowEmpty ? " or be empty" : ""}`]);
+      if (v === "" ? !allowEmpty : !re.test(v))
+        throw new AxiError(
+          `invalid ${label} ${JSON.stringify(v)}`,
+          "VALIDATION_ERROR",
+          [`${flag} must match ${re}${allowEmpty ? " or be empty" : ""}`],
+        );
       edits.push((l) => upsertKey(l, "commit", key, quote(v)));
     }
 
@@ -299,7 +465,10 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
         const raw = user ? merge(candRaw, otherRaw) : merge(otherRaw, candRaw);
         const problems = planConfigProblems(raw);
         if (problems.length > 0) {
-          throw new AxiError(problems.join("; "), "VALIDATION_ERROR", [...problems.map((p) => `Fix: ${p}`), "The file was not changed; --force does not bypass structural errors"]);
+          throw new AxiError(problems.join("; "), "VALIDATION_ERROR", [
+            ...problems.map((p) => `Fix: ${p}`),
+            "The file was not changed; --force does not bypass structural errors",
+          ]);
         }
         if (profile === undefined) return;
         const invalid: string[] = [];
@@ -325,18 +494,38 @@ export function configCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const out: AxiStructuredOutput = {};
   if (written) out["written"] = written;
   if (warnings.length > 0) out["warnings"] = warnings;
-  out["profiles"] = cfg.profiles.length > 0
-    ? cfg.profiles.map((p) => ({ profile: p.name, harness: p.harness ?? "-", model: p.model ?? "-", effort: p.effort ?? "-", command: p.command ?? "-" }))
-    : "none";
-  out["tiers"] = cfg.resolved.map((r) => ({ tier: r.tier, profile: r.profile ?? cfg.tiers[r.tier] ?? "-", model: r.model ?? "-", effort: r.effort ?? "-", rules: cfg.rules[r.tier].length > 0 ? cfg.rules[r.tier].join("; ") : "-" }));
+  out["profiles"] =
+    cfg.profiles.length > 0
+      ? cfg.profiles.map((p) => ({
+          profile: p.name,
+          harness: p.harness ?? "-",
+          model: p.model ?? "-",
+          effort: p.effort ?? "-",
+          command: p.command ?? "-",
+        }))
+      : "none";
+  out["tiers"] = cfg.resolved.map((r) => ({
+    tier: r.tier,
+    profile: r.profile ?? cfg.tiers[r.tier] ?? "-",
+    model: r.model ?? "-",
+    effort: r.effort ?? "-",
+    rules: cfg.rules[r.tier].length > 0 ? cfg.rules[r.tier].join("; ") : "-",
+  }));
   out["default_tier"] = cfg.default_tier ?? "none";
   out["agent"] = cfg.agent ?? "none";
-  out["commit"] = { type: cfg.commit.type, scope: cfg.commit.scope || "-", plan_type: cfg.commit.planType, trailer: cfg.commit.trailer || "-" };
+  out["commit"] = {
+    type: cfg.commit.type,
+    scope: cfg.commit.scope || "-",
+    plan_type: cfg.commit.planType,
+    trailer: cfg.commit.trailer || "-",
+  };
   out["effort_levels"] = PI_THINKING_FALLBACK.join(", ");
   const help: string[] = [];
-  if (cfg.profiles.some((p) => p.harness)) help.push("Run `change-axi config --verify` to live-check models and efforts (can be slow)");
+  if (cfg.profiles.some((p) => p.harness))
+    help.push(
+      "Run `change-axi config --verify` to live-check models and efforts (can be slow)",
+    );
   help.push("Run `change-axi guidance` for the tier rules plan-propose uses");
   out["help"] = help;
   return out;
 }
-

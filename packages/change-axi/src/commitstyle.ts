@@ -14,14 +14,25 @@ export const TOKEN = /^[A-Za-z][A-Za-z0-9-]*$/;
 /** Commit style from `[commit]` config (repo over user), with defaults. */
 export function commitStyle(root: string): CommitStyle {
   const raw = loadRawConfig(root);
-  const get = (key: string, def: string, re: RegExp, allowEmpty: boolean): string => {
+  const get = (
+    key: string,
+    def: string,
+    re: RegExp,
+    allowEmpty: boolean,
+  ): string => {
     const k = `commit.${key}`;
     if (!(k in raw)) return def;
     const v = raw[k];
     if (typeof v !== "string" || (v === "" ? !allowEmpty : !re.test(v))) {
-      throw new AxiError(`invalid ${k} in .plan-axi.toml or user config: ${JSON.stringify(v)}`, "VALIDATION_ERROR", [
-        allowEmpty ? `${k} must match ${re} or be empty` : `${k} must match ${re}`,
-      ]);
+      throw new AxiError(
+        `invalid ${k} in .plan-axi.toml or user config: ${JSON.stringify(v)}`,
+        "VALIDATION_ERROR",
+        [
+          allowEmpty
+            ? `${k} must match ${re} or be empty`
+            : `${k} must match ${re}`,
+        ],
+      );
     }
     return v;
   };
@@ -38,13 +49,24 @@ export const MAX_COMMIT_HEADER_LENGTH = 100;
 function truncateSubject(subject: string, maxLength: number): string {
   if (maxLength <= 0) return "";
   if (subject.length <= maxLength) return subject;
-  return maxLength >= 3 ? `${subject.slice(0, maxLength - 3)}...` : subject.slice(0, maxLength);
+  return maxLength >= 3
+    ? `${subject.slice(0, maxLength - 3)}...`
+    : subject.slice(0, maxLength);
 }
 
-export function commitHeader(type: string, scope: string, subject: string, slug?: string): string {
+export function commitHeader(
+  type: string,
+  scope: string,
+  subject: string,
+  slug?: string,
+): string {
   const prefix = scope === "" ? `${type}: ` : `${type}(${scope}): `;
   const available = MAX_COMMIT_HEADER_LENGTH - prefix.length;
-  if (available <= 0) throw new AxiError("commit type and scope leave no room for a subject within the 100-character header limit", "VALIDATION_ERROR");
+  if (available <= 0)
+    throw new AxiError(
+      "commit type and scope leave no room for a subject within the 100-character header limit",
+      "VALIDATION_ERROR",
+    );
   if (subject.length <= available) return `${prefix}${subject}`;
 
   if (slug) {

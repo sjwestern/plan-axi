@@ -1,34 +1,48 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import type { AxiStructuredOutput } from "../types.js";
-import { flagBool, flagStr, parseArgs, parseLimit, type CmdSpec } from "../args.js";
+import {
+  type CmdSpec,
+  flagBool,
+  flagStr,
+  parseArgs,
+  parseLimit,
+} from "../args.js";
+import { parseDoc } from "../frontmatter.js";
+import { normalizeEol, readText, toPosix } from "../fsutil.js";
 import {
   ADR_STATUSES,
+  type Ctx,
+  type Doc,
   displayTitle,
   docSectionNames,
+  docsRel,
   isDocSectionIn,
   layoutGuideLines,
   loadDocs,
+  printRef,
   requireDocsDir,
   resolveDocPath,
-  type Ctx,
-  printRef,
-  docsRel,
-  type Doc,
 } from "../model.js";
-import { readText, normalizeEol, toPosix } from "../fsutil.js";
-import { join } from "node:path";
-import { parseDoc } from "../frontmatter.js";
+import type { AxiStructuredOutput } from "../types.js";
 import { showSection } from "./sections.js";
 
 const SHOW_CHARS = 1500;
 
 function adrMark(d: Doc): string {
-  return d.adrNumber === undefined ? "-" : `ADR-${String(d.adrNumber).padStart(4, "0")}`;
+  return d.adrNumber === undefined
+    ? "-"
+    : `ADR-${String(d.adrNumber).padStart(4, "0")}`;
 }
 
 /** Default row formatter: path,title,summary plus optional status and ADR marker columns. */
-function row(ctx: Ctx, d: Doc, withStatus: boolean, withAdr = false, matched?: string): Record<string, string> {
+function row(
+  ctx: Ctx,
+  d: Doc,
+  withStatus: boolean,
+  withAdr = false,
+  matched?: string,
+): Record<string, string> {
   const r: Record<string, string> = {
     path: printRef(ctx, d.path),
     title: displayTitle(d),
@@ -98,7 +112,10 @@ export function searchDocs(
     }
   }
   scored.sort(
-    (a, b) => b.matched - a.matched || b.score - a.score || (a.d.path < b.d.path ? -1 : 1),
+    (a, b) =>
+      b.matched - a.matched ||
+      b.score - a.score ||
+      (a.d.path < b.d.path ? -1 : 1),
   );
   return scored;
 }
@@ -122,17 +139,25 @@ export function homeCommand(ctx: Ctx): AxiStructuredOutput {
   const out: AxiStructuredOutput = {
     docs: `${docs.length} docs in ${docsRel(ctx)}`,
     counts: Object.fromEntries(
-      docSectionNames(ctx.config.layout).map((s) => [s, docs.filter((d) => d.section === s).length]),
+      docSectionNames(ctx.config.layout).map((s) => [
+        s,
+        docs.filter((d) => d.section === s).length,
+      ]),
     ),
   };
   const adrs = docs.filter((d) => d.adrNumber !== undefined);
   if (ctx.config.layout.adr !== undefined) {
-    const by = ADR_STATUSES.map((st) => [st, adrs.filter((d) => d.status === st).length] as const)
+    const by = ADR_STATUSES.map(
+      (st) => [st, adrs.filter((d) => d.status === st).length] as const,
+    )
       .filter(([, n]) => n > 0)
       .map(([st, n]) => `${n} ${st}`);
-    out["adrs"] = by.length > 0 ? `${adrs.length} (${by.join(", ")})` : `${adrs.length}`;
+    out["adrs"] =
+      by.length > 0 ? `${adrs.length} (${by.join(", ")})` : `${adrs.length}`;
   }
-  out["sections"] = Object.fromEntries(ctx.config.layout.sections.map((s) => [s.name, s.guide]));
+  out["sections"] = Object.fromEntries(
+    ctx.config.layout.sections.map((s) => [s.name, s.guide]),
+  );
   out["help"] = [
     "Run `docs-axi search <terms>` to find docs by topic (--all requires every term)",
     "Run `docs-axi list [section]` to browse a section",
@@ -189,7 +214,9 @@ export function listCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     docs: shown.map((d) => row(ctx, d, withStatus, withAdr)),
   };
   if (hits.length > shown.length) {
-    out["help"] = [`Run \`docs-axi list${section ? ` ${section}` : ""} --limit ${hits.length}\` for all`];
+    out["help"] = [
+      `Run \`docs-axi list${section ? ` ${section}` : ""} --limit ${hits.length}\` for all`,
+    ];
   }
   return out;
 }
@@ -219,7 +246,8 @@ examples:
 export function terms(raw: string[]): string[] {
   const out = new Set<string>();
   for (const part of raw)
-    for (const t of part.toLowerCase().split(/[^a-z0-9]+/)) if (t !== "") out.add(t);
+    for (const t of part.toLowerCase().split(/[^a-z0-9]+/))
+      if (t !== "") out.add(t);
   return [...out];
 }
 
@@ -228,7 +256,8 @@ function headings(body: string): string {
   let fence = false;
   for (const line of body.split("\n")) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence;
-    else if (!fence && /^#{1,6}\s/.test(line)) out.push(line.replace(/^#+\s*/, ""));
+    else if (!fence && /^#{1,6}\s/.test(line))
+      out.push(line.replace(/^#+\s*/, ""));
   }
   return out.join(" ").toLowerCase();
 }
@@ -245,7 +274,10 @@ export function searchCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const limit = parseLimit(p, 10);
   const ts = terms(p.pos);
   if (ts.length === 0) {
-    throw new AxiError("search needs at least one alphanumeric term", "VALIDATION_ERROR");
+    throw new AxiError(
+      "search needs at least one alphanumeric term",
+      "VALIDATION_ERROR",
+    );
   }
   const scored = searchDocs(ctx, ts, { section, all: flagBool(p, "--all") });
   if (scored.length === 0) {
@@ -262,7 +294,9 @@ export function searchCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const withAdr = shown.some((s) => s.d.adrNumber !== undefined);
   const out: AxiStructuredOutput = {
     count: `${shown.length} of ${scored.length} matches`,
-    docs: shown.map((s) => row(ctx, s.d, withStatus, withAdr, `${s.matched}/${s.total}`)),
+    docs: shown.map((s) =>
+      row(ctx, s.d, withStatus, withAdr, `${s.matched}/${s.total}`),
+    ),
   };
   out["help"] = ["Run `docs-axi show <path>` to read one"];
   return out;
@@ -289,16 +323,22 @@ export function showCommand(ctx: Ctx, args: string[]): string {
   const p = parseArgs(SHOW_SPEC, args);
   requireDocsDir(ctx);
   const sel = flagStr(p, "--section");
-  if (sel !== undefined) return showSection(ctx, p.pos[0] as string, sel, flagBool(p, "--tree"));
+  if (sel !== undefined)
+    return showSection(ctx, p.pos[0] as string, sel, flagBool(p, "--tree"));
   const d = resolveDocPath(ctx, p.pos[0] as string, loadDocs(ctx));
   const full = flagBool(p, "--full");
   const parsed = parseDoc(normalizeEol(readText(join(ctx.docsDir, d.path))));
   const body = parsed.body.replace(/^\n+/, "");
-  const header: string[] = ["doc:", `  path: ${printRef(ctx, d.path)}`, `  title: ${JSON.stringify(displayTitle(d))}`];
+  const header: string[] = [
+    "doc:",
+    `  path: ${printRef(ctx, d.path)}`,
+    `  title: ${JSON.stringify(displayTitle(d))}`,
+  ];
   if (d.summary) header.push(`  summary: ${JSON.stringify(d.summary)}`);
   if (d.tags.length) header.push(`  tags: ${d.tags.join(",")}`);
   if (d.status) header.push(`  status: ${d.status}`);
-  if (d.supersedes.length) header.push(`  supersedes: ${d.supersedes.join(",")}`);
+  if (d.supersedes.length)
+    header.push(`  supersedes: ${d.supersedes.join(",")}`);
   if (d.supersededBy) header.push(`  superseded-by: ${d.supersededBy}`);
   header.push(`  size: ${body.length} chars`);
   const truncated = !full && body.length > SHOW_CHARS;

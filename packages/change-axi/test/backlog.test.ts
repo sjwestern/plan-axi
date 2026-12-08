@@ -16,7 +16,9 @@ describe("deriveSlug", () => {
     expect(deriveSlug("don't crash, ever")).toBe("dont-crash-ever");
   });
   it("caps at 50 chars on a word boundary with no suffix", () => {
-    const s = deriveSlug("add a really long title that keeps going well past the limit of fifty characters");
+    const s = deriveSlug(
+      "add a really long title that keeps going well past the limit of fifty characters",
+    );
     expect(s.length).toBeLessThanOrEqual(50);
     expect(s.startsWith("add-a-really-long")).toBe(true);
     expect(s.endsWith("-")).toBe(false);
@@ -28,7 +30,16 @@ describe("deriveSlug", () => {
 
 describe("idea + backlog", () => {
   it("captures kind, priority and repo, then lists them", async () => {
-    const r = await t.run("idea", "dark mode toggle", "--kind", "chore", "--priority", "1", "--repo", "web");
+    const r = await t.run(
+      "idea",
+      "dark mode toggle",
+      "--kind",
+      "chore",
+      "--priority",
+      "1",
+      "--repo",
+      "web",
+    );
     expect(r.code).toBe(0);
     expect(r.out).toContain("dark-mode-toggle queued");
     const l = await t.run("backlog");
@@ -39,7 +50,14 @@ describe("idea + backlog", () => {
   });
 
   it("defaults kind to idea and honors --slug and --body", async () => {
-    const r = await t.run("idea", "Try something", "--slug", "explore-thing", "--body", "details");
+    const r = await t.run(
+      "idea",
+      "Try something",
+      "--slug",
+      "explore-thing",
+      "--body",
+      "details",
+    );
     expect(r.out).toContain("explore-thing queued");
     expect((await t.run("backlog")).out).toMatch(/explore-thing,idea/);
   });
@@ -53,8 +71,12 @@ describe("idea + backlog", () => {
   });
 
   it("rejects bad priority and bad slug", async () => {
-    expect((await t.run("idea", "x thing", "--priority", "9")).out).toContain("bad priority");
-    expect((await t.run("idea", "x thing", "--slug", "Bad Slug")).out).toContain("bad slug");
+    expect((await t.run("idea", "x thing", "--priority", "9")).out).toContain(
+      "bad priority",
+    );
+    expect(
+      (await t.run("idea", "x thing", "--slug", "Bad Slug")).out,
+    ).toContain("bad slug");
   });
 
   it("sorts by priority, unset last", async () => {
@@ -62,7 +84,9 @@ describe("idea + backlog", () => {
     await t.run("idea", "low one", "--priority", "3");
     await t.run("idea", "high one", "--priority", "0");
     const out = (await t.run("backlog")).out;
-    const order = ["high-one", "low-one", "unset-one"].map((s) => out.indexOf(s)) ;
+    const order = ["high-one", "low-one", "unset-one"].map((s) =>
+      out.indexOf(s),
+    );
     expect(order[0]).toBeGreaterThan(-1);
     expect(order[0]).toBeLessThan(order[1] as number);
     expect(order[1]).toBeLessThan(order[2] as number);
@@ -84,7 +108,9 @@ describe("idea + backlog", () => {
   });
 
   it("collides with an archived plan", async () => {
-    mkdirSync(join(t.dir, "specs/changes/archived/2024-01-02-add-auth"), { recursive: true });
+    mkdirSync(join(t.dir, "specs/changes/archived/2024-01-02-add-auth"), {
+      recursive: true,
+    });
     const r = await t.run("idea", "add auth");
     expect(r.code).not.toBe(0);
     expect(r.out).toContain("archived change");

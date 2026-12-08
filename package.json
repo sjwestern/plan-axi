@@ -10,6 +10,10 @@
   ],
   "scripts": {
     "build": "npm run build -w packages/docs-axi && npm run build -w packages/change-axi",
+    "lint": "biome check .",
+    "format": "biome format --write .",
+    "check": "biome check .",
+    "check:fix": "biome check --write .",
     "test": "npm run test --workspaces --if-present",
     "skills:install": "node scripts/install-skills.mjs",
     "skills:uninstall": "node scripts/install-skills.mjs --uninstall",
@@ -19,12 +23,13 @@
     "prepare": "husky"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
     "@commitlint/cli": "^19.0.0",
     "@commitlint/config-conventional": "^19.0.0",
     "@types/node": "^22.0.0",
     "git-cliff": "^2.14.2",
     "husky": "^9.0.0",
-    "typescript": "^5.7.0",
+    "typescript": "^7.0.2",
     "vitest": "^4.1.11"
   }
 }

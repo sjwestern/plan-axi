@@ -6,29 +6,63 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
 
 let dir: string;
-const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const git = (...a: string[]): string =>
+  execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
 };
 const adr = (file: string, title: string, extra = ""): void => {
   mkdirSync(join(dir, "docs/decisions"), { recursive: true });
-  writeFileSync(join(dir, "docs/decisions", file), `---\ntitle: ${title}\nsummary: ${title} summary\ntags: [x]\nstatus: proposed\n---\n\n# ${title}\n\n${extra}\n`);
+  writeFileSync(
+    join(dir, "docs/decisions", file),
+    `---\ntitle: ${title}\nsummary: ${title} summary\ntags: [x]\nstatus: proposed\n---\n\n# ${title}\n\n${extra}\n`,
+  );
 };
 const plan = async (P: string): Promise<void> => {
   await run("new", P, "Demo");
   await run("step", "add", P, "First", "--owns", "src/");
-  for (const s of ["Why", "Context", "What changes", "Out of scope", "Approach", "Acceptance", "Docs impact", "Risks and open questions"]) {
+  for (const s of [
+    "Why",
+    "Context",
+    "What changes",
+    "Out of scope",
+    "Approach",
+    "Acceptance",
+    "Docs impact",
+    "Risks and open questions",
+  ]) {
     await run("write", P, "proposal", "--section", s, "--body", "x");
   }
-  await run("write", P, "proposal", "--section", "Steps", "--body", "- `01-first.md` - it");
-  for (const s of ["Goal", "Context", "Work", "Done when"]) await run("write", P, "01", "--section", s, "--body", "x");
+  await run(
+    "write",
+    P,
+    "proposal",
+    "--section",
+    "Steps",
+    "--body",
+    "- `01-first.md` - it",
+  );
+  for (const s of ["Goal", "Context", "Work", "Done when"])
+    await run("write", P, "01", "--section", s, "--body", "x");
 };
-const commands = (out: string): string[] => out.split("\n").filter((l) => /docs-axi adr |git pull/.test(l));
+const commands = (out: string): string[] =>
+  out.split("\n").filter((l) => /docs-axi adr |git pull/.test(l));
 
 let xdg: string | undefined;
 beforeEach(() => {
@@ -110,13 +144,27 @@ describe("ADR guard on finish", () => {
 describe("ADR refs to a source repo", () => {
   let code: string;
   const cite = async (text: string): Promise<void> => {
-    await run("write", "demo", "proposal", "--section", "Context", "--body", text);
+    await run(
+      "write",
+      "demo",
+      "proposal",
+      "--section",
+      "Context",
+      "--body",
+      text,
+    );
   };
   beforeEach(() => {
     code = mkdtempSync(join(tmpdir(), "change-axi-adrsrc-"));
     mkdirSync(join(code, "docs/decisions"), { recursive: true });
-    writeFileSync(join(code, "docs/decisions/0009-legacy-first.md"), "---\ntitle: Legacy first\nsummary: s\ntags: [x]\nstatus: accepted\n---\n\n# Legacy first\n");
-    writeFileSync(join(dir, ".plan-axi.toml"), `[repos.app]\npath = "${code}"\ndocs = "docs"\n`);
+    writeFileSync(
+      join(code, "docs/decisions/0009-legacy-first.md"),
+      "---\ntitle: Legacy first\nsummary: s\ntags: [x]\nstatus: accepted\n---\n\n# Legacy first\n",
+    );
+    writeFileSync(
+      join(dir, ".plan-axi.toml"),
+      `[repos.app]\npath = "${code}"\ndocs = "docs"\n`,
+    );
   });
   afterEach(() => rmSync(code, { recursive: true, force: true }));
 

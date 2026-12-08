@@ -7,7 +7,7 @@ import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { adrInfos, type AdrInfo } from "./adrrefs.js";
+import { type AdrInfo, adrInfos } from "./adrrefs.js";
 import { loadConfig, loadRawConfig, type Value } from "./config.js";
 import { loadDocs } from "./model.js";
 
@@ -40,14 +40,24 @@ export function repoConfigs(raw: Record<string, Value>): RepoConfig[] {
   }
   const out: RepoConfig[] = [];
   for (const [name, f] of byName) {
-    const str = (key: string): string | undefined => (typeof f[key] === "string" && (f[key] as string).trim() !== "" ? (f[key] as string).trim() : undefined);
+    const str = (key: string): string | undefined =>
+      typeof f[key] === "string" && (f[key] as string).trim() !== ""
+        ? (f[key] as string).trim()
+        : undefined;
     const path = str("path");
     if (path === undefined) continue;
     const platform = str("platform") === "windows" ? "windows" : "native";
     const git = str("git");
     const treehouse = str("treehouse");
     const docs = str("docs");
-    out.push({ name, path, platform, ...(git ? { git } : {}), ...(treehouse ? { treehouse } : {}), ...(docs ? { docs } : {}) });
+    out.push({
+      name,
+      path,
+      platform,
+      ...(git ? { git } : {}),
+      ...(treehouse ? { treehouse } : {}),
+      ...(docs ? { docs } : {}),
+    });
   }
   return out;
 }
@@ -66,12 +76,25 @@ export interface RunResult {
 }
 
 /** Runs a command with stdin from /dev/null. Injected so tests need no real binaries. */
-export type Runner = (cmd: string, args: string[], opts: { cwd?: string }) => RunResult;
+export type Runner = (
+  cmd: string,
+  args: string[],
+  opts: { cwd?: string },
+) => RunResult;
 
 export const defaultRunner: Runner = (cmd, args, opts) => {
-  const r = spawnSync(cmd, args, { ...(opts.cwd ? { cwd: opts.cwd } : {}), encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] });
+  const r = spawnSync(cmd, args, {
+    ...(opts.cwd ? { cwd: opts.cwd } : {}),
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+  });
   const code = (r.error as NodeJS.ErrnoException | undefined)?.code;
-  return { status: r.status, stdout: r.stdout ?? "", stderr: r.stderr ?? "", ...(code ? { error: code } : {}) };
+  return {
+    status: r.status,
+    stdout: r.stdout ?? "",
+    stderr: r.stderr ?? "",
+    ...(code ? { error: code } : {}),
+  };
 };
 
 export interface HostEnv {
@@ -83,14 +106,23 @@ export interface HostEnv {
 }
 
 export function defaultHost(): HostEnv {
-  return { platform: process.platform, env: process.env, home: homedir(), run: defaultRunner };
+  return {
+    platform: process.platform,
+    env: process.env,
+    home: homedir(),
+    run: defaultRunner,
+  };
 }
 
 export type HostKind = "wsl" | "windows" | "other";
 
 export function detectHost(h: Pick<HostEnv, "platform" | "env">): HostKind {
   if (h.platform === "win32") return "windows";
-  if (h.platform === "linux" && (h.env["WSL_DISTRO_NAME"] || h.env["WSL_INTEROP"])) return "wsl";
+  if (
+    h.platform === "linux" &&
+    (h.env["WSL_DISTRO_NAME"] || h.env["WSL_INTEROP"])
+  )
+    return "wsl";
   return "other";
 }
 
@@ -103,16 +135,22 @@ export function wslpath(run: Runner, flag: "-u" | "-w", p: string): string {
 /** Windows profile directory as a WSL path, via cmd.exe. */
 export function windowsHome(host: HostEnv): string {
   const r = host.run("cmd.exe", ["/c", "echo %USERPROFILE%"], {});
-  const win = r.stdout.replace(/\r/g, "").trim().split("\n").pop()?.trim() ?? "";
+  const win =
+    r.stdout.replace(/\r/g, "").trim().split("\n").pop()?.trim() ?? "";
   if (r.status !== 0 || win === "" || win.includes("%")) {
-    throw new AxiError("could not read the Windows profile from cmd.exe", "VALIDATION_ERROR", ["Use an absolute path for the Windows repo in [repos.<name>] path"]);
+    throw new AxiError(
+      "could not read the Windows profile from cmd.exe",
+      "VALIDATION_ERROR",
+      ["Use an absolute path for the Windows repo in [repos.<name>] path"],
+    );
   }
   return wslpath(host.run, "-u", win);
 }
 
 export function expandHome(p: string, home: string): string {
   if (p === "~") return home;
-  if (p.startsWith("~/") || p.startsWith("~\\")) return `${home.replace(/[\\/]$/, "")}/${p.slice(2)}`;
+  if (p.startsWith("~/") || p.startsWith("~\\"))
+    return `${home.replace(/[\\/]$/, "")}/${p.slice(2)}`;
   return p;
 }
 
@@ -120,11 +158,15 @@ export function expandHome(p: string, home: string): string {
  * Where a repo's main checkout is for this process: platform=windows applies only under WSL (the path is then relative to
  * the Windows profile and converted to a WSL path). `viaWindows` is true when the repo's tools run as Windows tools.
  */
-export function resolveRepoPath(cfg: Pick<RepoConfig, "path" | "platform">, host: HostEnv = defaultHost()): { path: string; viaWindows: boolean } {
+export function resolveRepoPath(
+  cfg: Pick<RepoConfig, "path" | "platform">,
+  host: HostEnv = defaultHost(),
+): { path: string; viaWindows: boolean } {
   const viaWindows = detectHost(host) === "wsl" && cfg.platform === "windows";
   const home = viaWindows ? windowsHome(host) : host.home;
   let path = expandHome(cfg.path, home);
-  if (viaWindows && /^[A-Za-z]:[\\/]/.test(path)) path = wslpath(host.run, "-u", path);
+  if (viaWindows && /^[A-Za-z]:[\\/]/.test(path))
+    path = wslpath(host.run, "-u", path);
   return { path, viaWindows };
 }
 
@@ -143,7 +185,10 @@ export interface SourceRepos {
 }
 
 /** Repos that set `docs`, resolved to checkout and docs dir. The plan repo itself is skipped. A missing checkout is reported, never thrown. */
-export function sourceRepos(planRoot: string, host: HostEnv = defaultHost()): SourceRepos {
+export function sourceRepos(
+  planRoot: string,
+  host: HostEnv = defaultHost(),
+): SourceRepos {
   const out: SourceRepos = { repos: [], unavailable: [] };
   for (const cfg of readRepoConfigs(planRoot)) {
     if (cfg.docs === undefined) continue;
@@ -171,12 +216,22 @@ export interface SourceDocPaths {
 }
 
 /** Doc paths of each source repo, loaded once per run to resolve `<repo>:<path>` links. */
-export function loadSourceDocPaths(planRoot: string, host: HostEnv = defaultHost()): SourceDocPaths {
+export function loadSourceDocPaths(
+  planRoot: string,
+  host: HostEnv = defaultHost(),
+): SourceDocPaths {
   const { repos, unavailable } = sourceRepos(planRoot, host);
-  const out: SourceDocPaths = { docs: new Map(), unavailable: [...unavailable] };
+  const out: SourceDocPaths = {
+    docs: new Map(),
+    unavailable: [...unavailable],
+  };
   for (const r of repos) {
     try {
-      const docs = loadDocs({ root: r.root, docsDir: r.docsDir, config: loadConfig(r.root) });
+      const docs = loadDocs({
+        root: r.root,
+        docsDir: r.docsDir,
+        config: loadConfig(r.root),
+      });
       out.docs.set(r.name, new Set(docs.map((d) => d.path)));
     } catch {
       out.unavailable.push(r.name);
@@ -193,12 +248,19 @@ export interface SourceAdrs {
 }
 
 /** ADRs of each source repo, read from its configured main checkout with that repo's own docs layout. */
-export function loadSourceAdrs(planRoot: string, host: HostEnv = defaultHost()): SourceAdrs {
+export function loadSourceAdrs(
+  planRoot: string,
+  host: HostEnv = defaultHost(),
+): SourceAdrs {
   const { repos, unavailable } = sourceRepos(planRoot, host);
   const out: SourceAdrs = { adrs: [], unavailable: [...unavailable] };
   for (const r of repos) {
     try {
-      const docs = loadDocs({ root: r.root, docsDir: r.docsDir, config: loadConfig(r.root) });
+      const docs = loadDocs({
+        root: r.root,
+        docsDir: r.docsDir,
+        config: loadConfig(r.root),
+      });
       for (const a of adrInfos(docs)) out.adrs.push({ ...a, repo: r.name });
     } catch {
       out.unavailable.push(r.name);

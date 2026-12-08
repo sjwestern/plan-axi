@@ -54,7 +54,11 @@ export function parseSections(body: string): Section[] {
   const secs: Section[] = [];
   const stack: { level: number; title: string }[] = [];
   heads.forEach(([head, level, title], idx) => {
-    while (stack.length > 0 && (stack[stack.length - 1] as { level: number }).level >= level) stack.pop();
+    while (
+      stack.length > 0 &&
+      (stack[stack.length - 1] as { level: number }).level >= level
+    )
+      stack.pop();
     const next = heads[idx + 1];
     let treeEnd = lines.length;
     for (let j = idx + 1; j < heads.length; j++) {
@@ -95,7 +99,8 @@ function computeRef(s: Section, all: Section[]): string {
   const c = chain(s);
   for (let k = 1; k <= c.length; k++) {
     const segs = c.slice(c.length - k);
-    if (all.filter((o) => matchesPath(o, segs)).length === 1) return segs.join("/");
+    if (all.filter((o) => matchesPath(o, segs)).length === 1)
+      return segs.join("/");
   }
   const full = c.join("/");
   const same = all.filter((o) => matchesPath(o, c));
@@ -114,22 +119,34 @@ export function findSection(secs: Section[], selector: string): Section {
   if (idxM) attempts.push({ text: idxM[1] as string, pick: Number(idxM[2]) });
   for (const a of attempts) {
     const literal = secs.filter((s) => norm(s.title) === norm(a.text));
-    const hits = literal.length > 0 ? literal : secs.filter((s) => matchesPath(s, a.text.split("/")));
+    const hits =
+      literal.length > 0
+        ? literal
+        : secs.filter((s) => matchesPath(s, a.text.split("/")));
     if (hits.length === 0) continue;
     if (a.pick !== undefined) {
       const hit = hits[a.pick - 1];
       if (!hit) {
-        throw new AxiError(`selector "${selector}": only ${hits.length} match(es)`, "NOT_FOUND", [
-          `Run \`docs-axi sections <doc>\` to list headings`,
-        ]);
+        throw new AxiError(
+          `selector "${selector}": only ${hits.length} match(es)`,
+          "NOT_FOUND",
+          [`Run \`docs-axi sections <doc>\` to list headings`],
+        );
       }
       return hit;
     }
     if (hits.length > 1) {
-      throw new AxiError(`selector "${selector}" matches ${hits.length} sections`, "AMBIGUOUS", [
-        ...hits.map((h) => `--section "${h.ref}"  (line ${h.head + 1}, level ${h.level})`),
-        'Use "Parent/Child" or "Heading#N" to pick one',
-      ]);
+      throw new AxiError(
+        `selector "${selector}" matches ${hits.length} sections`,
+        "AMBIGUOUS",
+        [
+          ...hits.map(
+            (h) =>
+              `--section "${h.ref}"  (line ${h.head + 1}, level ${h.level})`,
+          ),
+          'Use "Parent/Child" or "Heading#N" to pick one',
+        ],
+      );
     }
     return hits[0] as Section;
   }
@@ -139,18 +156,33 @@ export function findSection(secs: Section[], selector: string): Section {
   ]);
 }
 
-export function findSectionOrUndefined(secs: Section[], selector: string): Section | undefined {
+export function findSectionOrUndefined(
+  secs: Section[],
+  selector: string,
+): Section | undefined {
   try {
     return findSection(secs, selector);
   } catch (e) {
-    if (e instanceof AxiError && e.code === "NOT_FOUND" && /^no section/.test(e.message)) return undefined;
+    if (
+      e instanceof AxiError &&
+      e.code === "NOT_FOUND" &&
+      /^no section/.test(e.message)
+    )
+      return undefined;
     throw e;
   }
 }
 
-export function sectionText(lines: string[], s: Section, tree: boolean): string {
+export function sectionText(
+  lines: string[],
+  s: Section,
+  tree: boolean,
+): string {
   const end = tree ? s.treeEnd : s.ownEnd;
-  return lines.slice(s.start, end).join("\n").replace(/^\n+|\n+$/g, "");
+  return lines
+    .slice(s.start, end)
+    .join("\n")
+    .replace(/^\n+|\n+$/g, "");
 }
 
 /** Reject text that would change the section structure around the target. */
@@ -177,7 +209,12 @@ function block(text: string): string[] {
 }
 
 /** Replace the section content (own, or whole subtree). Heading is kept. */
-export function replaceSection(bodyText: string, s: Section, text: string, tree: boolean): string {
+export function replaceSection(
+  bodyText: string,
+  s: Section,
+  text: string,
+  tree: boolean,
+): string {
   const lines = splitLines(bodyText);
   const end = tree ? s.treeEnd : s.ownEnd;
   const repl = [...block(text)];
@@ -185,17 +222,27 @@ export function replaceSection(bodyText: string, s: Section, text: string, tree:
   return join([...lines.slice(0, s.head + 1), ...repl, ...lines.slice(end)]);
 }
 
-export function appendToSection(bodyText: string, s: Section, text: string): string {
+export function appendToSection(
+  bodyText: string,
+  s: Section,
+  text: string,
+): string {
   const lines = splitLines(bodyText);
   const own = lines.slice(s.start, s.ownEnd);
-  while (own.length > 0 && (own[own.length - 1] as string).trim() === "") own.pop();
+  while (own.length > 0 && (own[own.length - 1] as string).trim() === "")
+    own.pop();
   const add = text.replace(/^\n+|\n+$/g, "");
   if (add === "") return bodyText;
   const merged = [...own];
-  if (merged.length === 0 || (merged[0] as string).trim() !== "") merged.unshift("");
+  if (merged.length === 0 || (merged[0] as string).trim() !== "")
+    merged.unshift("");
   merged.push(...add.split("\n"));
   if (s.ownEnd < lines.length) merged.push("");
-  return join([...lines.slice(0, s.start), ...merged, ...lines.slice(s.ownEnd)]);
+  return join([
+    ...lines.slice(0, s.start),
+    ...merged,
+    ...lines.slice(s.ownEnd),
+  ]);
 }
 
 /** Insert a new section. `after` places it after that section's subtree; default end of doc or of the parent. */
@@ -206,24 +253,34 @@ export function insertSection(
   text: string,
   after?: Section,
 ): { body: string; ref: string } {
-  const segs = path.split("/").map((x) => x.trim()).filter((x) => x !== "");
+  const segs = path
+    .split("/")
+    .map((x) => x.trim())
+    .filter((x) => x !== "");
   const title = segs.pop();
   if (!title) throw new AxiError("empty section name", "VALIDATION_ERROR");
   let parent: Section | undefined;
   if (segs.length > 0) parent = findSection(secs, segs.join("/"));
   const level = parent ? parent.level + 1 : after ? after.level : 2;
-  if (level > 6) throw new AxiError("heading level would exceed 6", "VALIDATION_ERROR");
+  if (level > 6)
+    throw new AxiError("heading level would exceed 6", "VALIDATION_ERROR");
   checkBody(text, level);
   const lines = splitLines(bodyText);
   let at = after ? after.treeEnd : parent ? parent.treeEnd : lines.length;
   while (at > 0 && (lines[at - 1] as string).trim() === "") at--;
   const ins = ["", `${"#".repeat(level)} ${title}`, ...block(text)];
   const tail = lines.slice(at);
-  const out = [...lines.slice(0, at), ...ins, ...(tail.length > 0 && tail[0]!.trim() !== "" ? [""] : []), ...tail];
+  const out = [
+    ...lines.slice(0, at),
+    ...ins,
+    ...(tail.length > 0 && tail[0]!.trim() !== "" ? [""] : []),
+    ...tail,
+  ];
   const body = join(out);
   const ns = parseSections(body);
   const headIdx = at === 0 ? 0 : at + 1;
-  const made = ns.find((s) => s.head === headIdx) ?? (ns[ns.length - 1] as Section);
+  const made =
+    ns.find((s) => s.head === headIdx) ?? (ns[ns.length - 1] as Section);
   return { body, ref: made.ref };
 }
 

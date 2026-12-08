@@ -1,6 +1,6 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join } from "node:path";
-import { activeDir, tasksRel, type Ctx } from "./change.js";
+import { activeDir, type Ctx, tasksRel } from "./change.js";
 import { git } from "./git.js";
 import { statusRows } from "./start.js";
 import { listTasks } from "./tasks.js";
@@ -15,7 +15,15 @@ export interface EnterRow {
 /** One row per active change: its leased worktree (or "-"), branch state and in-flight steps. */
 export function listEnterable(ctx: Ctx): EnterRow[] {
   const dir = activeDir(ctx);
-  const slugs = existsSync(dir) ? readdirSync(dir).filter((f) => existsSync(join(dir, f, "proposal.md")) || existsSync(join(dir, f, "tasks.md"))).sort() : [];
+  const slugs = existsSync(dir)
+    ? readdirSync(dir)
+        .filter(
+          (f) =>
+            existsSync(join(dir, f, "proposal.md")) ||
+            existsSync(join(dir, f, "tasks.md")),
+        )
+        .sort()
+    : [];
   let rows: { name: string; path: string; branch?: string }[] = [];
   try {
     rows = statusRows(ctx);
@@ -24,11 +32,18 @@ export function listEnterable(ctx: Ctx): EnterRow[] {
   }
   return slugs.map((slug) => {
     const row = rows.find((r) => r.branch === slug);
-    const hasBranch = git(ctx, ["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`], true) !== "";
+    const hasBranch =
+      git(
+        ctx,
+        ["rev-parse", "--verify", "--quiet", `refs/heads/${slug}`],
+        true,
+      ) !== "";
     // The worktree's branch holds the live step state; fall back to the main checkout.
     let flying: string[] = [];
     try {
-      flying = listTasks(row?.path ?? ctx.root, tasksRel(slug)).filter((t) => t.state === "in_flight").map((t) => t.id);
+      flying = listTasks(row?.path ?? ctx.root, tasksRel(slug))
+        .filter((t) => t.state === "in_flight")
+        .map((t) => t.id);
     } catch {
       /* no tasks file */
     }

@@ -6,11 +6,21 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { main } from "../src/cli.js";
 
 let dir: string;
-const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+const git = (...a: string[]): string =>
+  execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
 const run = async (...argv: string[]): Promise<string> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   process.exitCode = undefined;
   return out;
 };

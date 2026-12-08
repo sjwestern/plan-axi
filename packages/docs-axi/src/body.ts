@@ -8,11 +8,15 @@ export function readBodyInput(p: Parsed, required = true): string | undefined {
   const inline = flagStr(p, "--body");
   const file = flagStr(p, "--body-file");
   if (inline !== undefined && file !== undefined) {
-    throw new AxiError("pass only one of --body and --body-file", "VALIDATION_ERROR");
+    throw new AxiError(
+      "pass only one of --body and --body-file",
+      "VALIDATION_ERROR",
+    );
   }
   if (inline !== undefined) return normalizeEol(inline);
   if (file !== undefined && file !== "-") {
-    if (!existsSync(file)) throw new AxiError(`--body-file not found: ${file}`, "NOT_FOUND");
+    if (!existsSync(file))
+      throw new AxiError(`--body-file not found: ${file}`, "NOT_FOUND");
     return normalizeEol(readText(file));
   }
   if (file === "-" || (required && !process.stdin.isTTY)) return readStdin();
@@ -28,6 +32,8 @@ function readStdin(): string {
   try {
     return normalizeEol(readFileSync(0, "utf8"));
   } catch {
-    throw new AxiError("could not read stdin", "VALIDATION_ERROR", ["Pass --body <text> or --body-file <path>"]);
+    throw new AxiError("could not read stdin", "VALIDATION_ERROR", [
+      "Pass --body <text> or --body-file <path>",
+    ]);
   }
 }

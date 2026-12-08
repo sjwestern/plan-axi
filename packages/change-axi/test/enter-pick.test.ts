@@ -3,17 +3,29 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { resolveEnterSlug } from "../src/commands.js";
 import { main } from "../src/cli.js";
+import { resolveEnterSlug } from "../src/commands.js";
 import { runTasks } from "../src/tasks.js";
 
 let dir: string;
-const git = (...a: string[]): string => execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
+const git = (...a: string[]): string =>
+  execFileSync("git", a, { cwd: dir, encoding: "utf8" }).trim();
 const ctx = (): { root: string } => ({ root: dir });
-const run = async (...argv: string[]): Promise<{ out: string; code: number }> => {
+const run = async (
+  ...argv: string[]
+): Promise<{ out: string; code: number }> => {
   let out = "";
   process.exitCode = undefined;
-  await main({ argv, cwd: dir, stdout: { write: (c: string) => ((out += c), true) } });
+  await main({
+    argv,
+    cwd: dir,
+    stdout: {
+      write: (c: string) => {
+        out += c;
+        return true;
+      },
+    },
+  });
   const code = typeof process.exitCode === "number" ? process.exitCode : 0;
   process.exitCode = undefined;
   return { out, code };
@@ -63,7 +75,9 @@ describe("slug-less enter", () => {
     const r = resolveEnterSlug(ctx(), noTty);
     expect(process.exitCode).toBe(1);
     expect("output" in r).toBe(true);
-    const rows = ((r as { output: { changes: { slug: string }[] } }).output.changes).map((x) => x.slug);
+    const rows = (
+      r as { output: { changes: { slug: string }[] } }
+    ).output.changes.map((x) => x.slug);
     expect(rows).toEqual(["alpha", "beta"]);
   });
 
@@ -72,7 +86,13 @@ describe("slug-less enter", () => {
     startInBacklog("alpha");
     startInBacklog("beta");
     let shown = "";
-    const r = resolveEnterSlug(ctx(), { tty: true, ask: (p) => ((shown = p), "2") });
+    const r = resolveEnterSlug(ctx(), {
+      tty: true,
+      ask: (p) => {
+        shown = p;
+        return "2";
+      },
+    });
     expect(r).toEqual({ slug: "beta" });
     expect(shown).toContain("1) alpha");
     expect(shown).toContain("2) beta");
@@ -82,8 +102,12 @@ describe("slug-less enter", () => {
     await plans("alpha", "beta");
     startInBacklog("alpha");
     startInBacklog("beta");
-    expect(() => resolveEnterSlug(ctx(), { tty: true, ask: () => "9" })).toThrow(/no valid choice/);
-    expect(() => resolveEnterSlug(ctx(), { tty: true, ask: () => undefined })).toThrow(/no valid choice/);
+    expect(() =>
+      resolveEnterSlug(ctx(), { tty: true, ask: () => "9" }),
+    ).toThrow(/no valid choice/);
+    expect(() =>
+      resolveEnterSlug(ctx(), { tty: true, ask: () => undefined }),
+    ).toThrow(/no valid choice/);
   });
 
   it("none in flight: picks among all active changes", async () => {
@@ -109,13 +133,24 @@ describe("slug-less enter", () => {
 
 describe("bare enter resolves a step", () => {
   const P = "demo";
-  const PROFILES = '[apply]\nagent = "dflt {prompt}"\n[apply.agents.small]\nharness = "pi"\nmodel = "p/m"\n[apply.agents.other]\nharness = "pi"\n[apply.tiers]\nsmall = "small"\n';
+  const PROFILES =
+    '[apply]\nagent = "dflt {prompt}"\n[apply.agents.small]\nharness = "pi"\nmodel = "p/m"\n[apply.agents.other]\nharness = "pi"\n[apply.tiers]\nsmall = "small"\n';
   const cfg = (): void => writeFileSync(join(dir, ".plan-axi.toml"), PROFILES);
   async function setup(steps: number): Promise<void> {
     process.env["XDG_CONFIG_HOME"] = join(dir, "xdg");
     delete process.env["CHANGE_AXI_AGENT"];
     await run("new", P, P);
-    for (let i = 0; i < steps; i++) await run("step", "add", P, `Step ${i}`, "--owns", `src${i}/`, "--tier", "small");
+    for (let i = 0; i < steps; i++)
+      await run(
+        "step",
+        "add",
+        P,
+        `Step ${i}`,
+        "--owns",
+        `src${i}/`,
+        "--tier",
+        "small",
+      );
     git("checkout", "-q", "-b", P);
   }
 

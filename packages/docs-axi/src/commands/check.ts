@@ -1,24 +1,28 @@
 import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import type { AxiStructuredOutput } from "../types.js";
-import { parseArgs, type CmdSpec } from "../args.js";
+import { adrInfos, checkRefs } from "../adrrefs.js";
+import { type CmdSpec, parseArgs } from "../args.js";
 import { cmp, toPosix } from "../fsutil.js";
 import { readmeState } from "../indexgen.js";
-import { adrInfos, checkRefs } from "../adrrefs.js";
-import { loadSourceAdrs, loadSourceDocPaths, type SourceDocPaths } from "../repohost.js";
 import {
   ADR_FILE_RE,
   ADR_STATUSES,
+  type Ctx,
+  type Doc,
+  docsRel,
+  isAdrSection,
+  loadDocs,
   MAX_SUMMARY,
+  requireDocsDir,
   SLUG_RE,
   TAG_RE,
-  loadDocs,
-  isAdrSection,
-  requireDocsDir,
-  type Ctx,
-  docsRel,
-  type Doc,
 } from "../model.js";
+import {
+  loadSourceAdrs,
+  loadSourceDocPaths,
+  type SourceDocPaths,
+} from "../repohost.js";
+import type { AxiStructuredOutput } from "../types.js";
 
 export const CHECK_SPEC: CmdSpec = {
   name: "check",
@@ -57,7 +61,16 @@ function stripCode(body: string): string {
   return out.join("\n");
 }
 
-const KNOWN_SCHEMES = new Set(["https", "http", "mailto", "tel", "ftp", "file", "data", "javascript"]);
+const KNOWN_SCHEMES = new Set([
+  "https",
+  "http",
+  "mailto",
+  "tel",
+  "ftp",
+  "file",
+  "data",
+  "javascript",
+]);
 
 interface LinkSources {
   paths: SourceDocPaths;
@@ -67,7 +80,12 @@ interface LinkSources {
 }
 
 /** Checks a `<repo>:<path>` link; known schemes and drive letters are skipped. */
-function checkQualifiedLink(raw: string, d: Doc, problems: Problem[], src: LinkSources): void {
+function checkQualifiedLink(
+  raw: string,
+  d: Doc,
+  problems: Problem[],
+  src: LinkSources,
+): void {
   const m = /^([A-Za-z][A-Za-z0-9+.-]*):(.*)$/s.exec(raw);
   if (!m) return;
   const prefix = m[1] as string;
@@ -84,7 +102,11 @@ function checkQualifiedLink(raw: string, d: Doc, problems: Problem[], src: LinkS
   if (!src.paths.docs.has(prefix)) {
     if (!src.warned.has(prefix)) {
       src.warned.add(prefix);
-      src.warnings.push({ code: "DOC_SOURCE_UNAVAILABLE", path: prefix, detail: `repo ${prefix}: checkout or docs dir not readable; links to its docs are not checked` });
+      src.warnings.push({
+        code: "DOC_SOURCE_UNAVAILABLE",
+        path: prefix,
+        detail: `repo ${prefix}: checkout or docs dir not readable; links to its docs are not checked`,
+      });
     }
     return;
   }
@@ -96,11 +118,20 @@ function checkQualifiedLink(raw: string, d: Doc, problems: Problem[], src: LinkS
   }
   path = path.replace(/^\/+/, "");
   if (path !== "" && !src.paths.docs.get(prefix)!.has(path)) {
-    problems.push({ code: "BROKEN_LINK", path: d.path, detail: `link target not found in repo ${prefix}: ${path}` });
+    problems.push({
+      code: "BROKEN_LINK",
+      path: d.path,
+      detail: `link target not found in repo ${prefix}: ${path}`,
+    });
   }
 }
 
-function checkLinks(ctx: Ctx, d: Doc, problems: Problem[], src: LinkSources): void {
+function checkLinks(
+  ctx: Ctx,
+  d: Doc,
+  problems: Problem[],
+  src: LinkSources,
+): void {
   const text = stripCode(d.parsed.body);
   const seen = new Set<string>();
   for (const m of text.matchAll(LINK_RE)) {
@@ -125,17 +156,23 @@ function checkLinks(ctx: Ctx, d: Doc, problems: Problem[], src: LinkSources): vo
       ? join(ctx.root, target)
       : resolve(dirname(join(ctx.docsDir, d.path)), target);
     if (!existsSync(abs)) {
-      problems.push({ code: "BROKEN_LINK", path: d.path, detail: `link target not found: ${target}` });
+      problems.push({
+        code: "BROKEN_LINK",
+        path: d.path,
+        detail: `link target not found: ${target}`,
+      });
     }
   }
 }
 
-const CHANGE_PATH_RE = /specs\/changes\/(?:active|archived)\/[a-z0-9][^\s`)\]'"<>]*/;
+const CHANGE_PATH_RE =
+  /specs\/changes\/(?:active|archived)\/[a-z0-9][^\s`)\]'"<>]*/;
 const CHANGE_REF_RE = /(?<![\w-])change:[a-z0-9][a-z0-9-]*/;
 
 /** Docs stand alone: warn on links, paths or `change:<slug>` that point at a change. */
 function checkChangeRefs(d: Doc, warnings: Problem[]): void {
-  const hit = CHANGE_PATH_RE.exec(d.parsed.body) ?? CHANGE_REF_RE.exec(d.parsed.body);
+  const hit =
+    CHANGE_PATH_RE.exec(d.parsed.body) ?? CHANGE_REF_RE.exec(d.parsed.body);
   if (!hit) return;
   warnings.push({
     code: "DOC_LINKS_TO_CHANGE",
@@ -164,29 +201,60 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   // ADRs of other repos with a `docs` key in [repos.<name>]: docs may cite them, unqualified or as <repo>:ADR-NNNN-slug.
   const sources = loadSourceAdrs(ctx.root);
   const refAdrs = [...adrs, ...sources.adrs];
-  const linkSrc: LinkSources = { paths: loadSourceDocPaths(ctx.root), warned: new Set(), warnings };
-  for (const name of sources.unavailable) warnings.push({ code: "ADR_SOURCE_UNAVAILABLE", path: name, detail: `repo ${name}: checkout or docs dir not readable; its ADRs are not used to resolve refs` });
+  const linkSrc: LinkSources = {
+    paths: loadSourceDocPaths(ctx.root),
+    warned: new Set(),
+    warnings,
+  };
+  for (const name of sources.unavailable)
+    warnings.push({
+      code: "ADR_SOURCE_UNAVAILABLE",
+      path: name,
+      detail: `repo ${name}: checkout or docs dir not readable; its ADRs are not used to resolve refs`,
+    });
   for (const d of docs) {
     for (const e of d.parsed.errors) add("FRONTMATTER_PARSE", d.path, e);
-    for (const p of checkRefs(d.parsed.body, refAdrs, { qualified: true })) add(p.code, d.path, p.detail);
+    for (const p of checkRefs(d.parsed.body, refAdrs, { qualified: true }))
+      add(p.code, d.path, p.detail);
     checkChangeRefs(d, warnings);
     // Docs outside the layout are indexed in place: no style checks, but dead links are reported (warnings).
     if (d.section === "other") {
       const top = d.path.split("/")[0] as string;
       if (d.path.includes("/")) {
-        unmanaged.push({ code: "UNMANAGED", path: `${top}/`, detail: "top-level folder is outside the configured docs layout" });
+        unmanaged.push({
+          code: "UNMANAGED",
+          path: `${top}/`,
+          detail: "top-level folder is outside the configured docs layout",
+        });
       }
       checkLinks(ctx, d, warnings, linkSrc);
       continue;
     }
     if (!d.parsed.hasFrontmatter && d.parsed.errors.length === 0) {
-      addFor(d, "NO_FRONTMATTER", d.path, "add frontmatter with title and summary");
+      addFor(
+        d,
+        "NO_FRONTMATTER",
+        d.path,
+        "add frontmatter with title and summary",
+      );
     }
     if (d.parsed.hasFrontmatter) {
-      if (!d.title) addFor(d, "MISSING_TITLE", d.path, "frontmatter needs title");
-      if (!d.summary) addFor(d, "MISSING_SUMMARY", d.path, "frontmatter needs a one-line summary");
+      if (!d.title)
+        addFor(d, "MISSING_TITLE", d.path, "frontmatter needs title");
+      if (!d.summary)
+        addFor(
+          d,
+          "MISSING_SUMMARY",
+          d.path,
+          "frontmatter needs a one-line summary",
+        );
       else if (d.summary.length > MAX_SUMMARY) {
-        addFor(d, "SUMMARY_TOO_LONG", d.path, `${d.summary.length} chars (max ${MAX_SUMMARY})`);
+        addFor(
+          d,
+          "SUMMARY_TOO_LONG",
+          d.path,
+          `${d.summary.length} chars (max ${MAX_SUMMARY})`,
+        );
       }
     }
     for (const t of d.tags) {
@@ -194,14 +262,33 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
     }
     const file = d.path.slice(d.path.lastIndexOf("/") + 1);
     if (d.mapped) {
-      if (!SLUG_RE.test(d.slug)) addFor(d, "BAD_NAME", d.path, "file names are lowercase a-z, 0-9 and dashes");
+      if (!SLUG_RE.test(d.slug))
+        addFor(
+          d,
+          "BAD_NAME",
+          d.path,
+          "file names are lowercase a-z, 0-9 and dashes",
+        );
     } else if (isAdrSection(ctx.config.layout, d.section)) {
       if (d.path.split("/").length !== 2 || !ADR_FILE_RE.test(file)) {
-        add("ADR_BAD_NAME", d.path, `ADR files are ${ctx.config.layout.adr}/NNNN-slug.md (4-digit number, lowercase slug)`);
+        add(
+          "ADR_BAD_NAME",
+          d.path,
+          `ADR files are ${ctx.config.layout.adr}/NNNN-slug.md (4-digit number, lowercase slug)`,
+        );
       }
-      if (!d.status) add("ADR_MISSING_STATUS", d.path, `status: ${ADR_STATUSES.join(" | ")}`);
+      if (!d.status)
+        add(
+          "ADR_MISSING_STATUS",
+          d.path,
+          `status: ${ADR_STATUSES.join(" | ")}`,
+        );
       else if (!(ADR_STATUSES as readonly string[]).includes(d.status)) {
-        add("ADR_BAD_STATUS", d.path, `"${d.status}" is not one of ${ADR_STATUSES.join(", ")}`);
+        add(
+          "ADR_BAD_STATUS",
+          d.path,
+          `"${d.status}" is not one of ${ADR_STATUSES.join(", ")}`,
+        );
       }
       if (d.adrNumber !== undefined) {
         const list = byNumber.get(d.adrNumber) ?? [];
@@ -226,39 +313,68 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
 
   const adrByNum = new Map<string, Doc>();
   for (const d of docs) {
-    if (d.adrNumber !== undefined) adrByNum.set(String(d.adrNumber).padStart(4, "0"), d);
+    if (d.adrNumber !== undefined)
+      adrByNum.set(String(d.adrNumber).padStart(4, "0"), d);
   }
   for (const d of docs) {
     if (d.adrNumber === undefined) continue;
     const num = String(d.adrNumber).padStart(4, "0");
     if (d.supersededBy !== undefined) {
       const other = adrByNum.get(d.supersededBy);
-      if (!other) add("SUPERSEDE_TARGET_MISSING", d.path, `superseded-by ${d.supersededBy} does not exist`);
+      if (!other)
+        add(
+          "SUPERSEDE_TARGET_MISSING",
+          d.path,
+          `superseded-by ${d.supersededBy} does not exist`,
+        );
       else if (!other.supersedes.includes(num)) {
-        add("SUPERSEDE_MISMATCH", d.path, `${other.path} does not list supersedes ${num}`);
+        add(
+          "SUPERSEDE_MISMATCH",
+          d.path,
+          `${other.path} does not list supersedes ${num}`,
+        );
       }
-      if (d.status !== "superseded") add("SUPERSEDE_STATUS", d.path, "has superseded-by but status is not superseded");
+      if (d.status !== "superseded")
+        add(
+          "SUPERSEDE_STATUS",
+          d.path,
+          "has superseded-by but status is not superseded",
+        );
     } else if (d.status === "superseded") {
       add("SUPERSEDE_STATUS", d.path, "status superseded needs superseded-by");
     }
     for (const s of d.supersedes) {
       const other = adrByNum.get(s);
-      if (!other) add("SUPERSEDE_TARGET_MISSING", d.path, `supersedes ${s} does not exist`);
+      if (!other)
+        add(
+          "SUPERSEDE_TARGET_MISSING",
+          d.path,
+          `supersedes ${s} does not exist`,
+        );
       else if (other.supersededBy !== num) {
-        add("SUPERSEDE_MISMATCH", d.path, `${other.path} does not list superseded-by ${num}`);
+        add(
+          "SUPERSEDE_MISMATCH",
+          d.path,
+          `${other.path} does not list superseded-by ${num}`,
+        );
       }
     }
   }
 
   const st = readmeState(ctx, docs);
-  if (st.actual === undefined) add("INDEX_MISSING", "README.md", "run `docs-axi index`");
-  else if (st.actual !== st.expected) add("INDEX_STALE", "README.md", "index out of date; run `docs-axi index`");
+  if (st.actual === undefined)
+    add("INDEX_MISSING", "README.md", "run `docs-axi index`");
+  else if (st.actual !== st.expected)
+    add("INDEX_STALE", "README.md", "index out of date; run `docs-axi index`");
 
   const order = (a: Problem, b: Problem): number =>
     cmp(a.path, b.path) || cmp(a.code, b.code) || cmp(a.detail, b.detail);
   problems.sort(order);
   warnings.sort(order);
-  const cfg = ctx.config.sources.length > 0 ? ` config: ${ctx.config.sources.join("+")}` : "";
+  const cfg =
+    ctx.config.sources.length > 0
+      ? ` config: ${ctx.config.sources.join("+")}`
+      : "";
   if (problems.length === 0) {
     const out: AxiStructuredOutput = {
       check:
@@ -267,29 +383,43 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
           : `ok with ${warnings.length} warning(s) (${docs.length} docs, ${docsRel(ctx)})${cfg}`,
     };
     if (unmanaged.length > 0) {
-      const unique = [...new Map(unmanaged.map((p) => [p.path, p])).values()].sort(order);
+      const unique = [
+        ...new Map(unmanaged.map((p) => [p.path, p])).values(),
+      ].sort(order);
       out["unmanaged"] = unique;
     }
     if (warnings.length > 0) {
       out["warnings"] = warnings;
-      out["help"] = ["Warnings do not fail the check. Silence with [docs] ignore / [docs.map] in .plan-axi.toml"];
+      out["help"] = [
+        "Warnings do not fail the check. Silence with [docs] ignore / [docs.map] in .plan-axi.toml",
+      ];
     }
     return out;
   }
   process.exitCode = 1;
   const help: string[] = [];
-  if (problems.some((p) => p.code === "INDEX_STALE" || p.code === "INDEX_MISSING")) {
+  if (
+    problems.some((p) => p.code === "INDEX_STALE" || p.code === "INDEX_MISSING")
+  ) {
     help.push("Run `docs-axi index` to regenerate the index");
   }
-  if (problems.some((p) => p.code === "MISSING_SUMMARY" || p.code === "MISSING_TITLE")) {
-    help.push('Run `docs-axi update <path> --title "<t>" --summary "<one line>"`');
+  if (
+    problems.some(
+      (p) => p.code === "MISSING_SUMMARY" || p.code === "MISSING_TITLE",
+    )
+  ) {
+    help.push(
+      'Run `docs-axi update <path> --title "<t>" --summary "<one line>"`',
+    );
   }
   const out: AxiStructuredOutput = {
     check: `${problems.length} problem(s) in ${docs.length} docs${cfg}`,
     problems,
   };
   if (unmanaged.length > 0) {
-    out["unmanaged"] = [...new Map(unmanaged.map((p) => [p.path, p])).values()].sort(order);
+    out["unmanaged"] = [
+      ...new Map(unmanaged.map((p) => [p.path, p])).values(),
+    ].sort(order);
   }
   if (warnings.length > 0) out["warnings"] = warnings;
   if (help.length > 0) out["help"] = help;

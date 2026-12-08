@@ -1,10 +1,15 @@
 import { existsSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { cmp, readText, toPosix } from "./fsutil.js";
-import { parseDoc, type ParsedDoc } from "./frontmatter.js";
+import {
+  DEFAULT_GUIDES,
+  type DocsConfig,
+  type Layout,
+  matchesAny,
+} from "./config.js";
 import { deriveTitleSummary } from "./derive.js";
-import { DEFAULT_GUIDES, matchesAny, type DocsConfig, type Layout } from "./config.js";
+import { type ParsedDoc, parseDoc } from "./frontmatter.js";
+import { cmp, readText, toPosix } from "./fsutil.js";
 
 /** Built-in section names (the default layout). Prefer the layout-aware functions below. */
 export const SECTIONS = ["domain", "architecture", "decisions"] as const;
@@ -19,12 +24,19 @@ export const DOC_SECTIONS = [...SECTIONS, OTHER] as const;
 export const SECTION_GUIDE = DEFAULT_GUIDES as Record<Section, string>;
 
 /** Configured section names, in order. */
-export const sectionNames = (l: Layout): string[] => l.sections.map((s) => s.name);
+export const sectionNames = (l: Layout): string[] =>
+  l.sections.map((s) => s.name);
 /** Configured sections plus `other`. */
-export const docSectionNames = (l: Layout): string[] => [...sectionNames(l), OTHER];
-export const isSectionIn = (l: Layout, s: string): boolean => l.sections.some((x) => x.name === s);
-export const isDocSectionIn = (l: Layout, s: string): boolean => s === OTHER || isSectionIn(l, s);
-export const isAdrSection = (l: Layout, s: string): boolean => l.adr !== undefined && l.adr === s;
+export const docSectionNames = (l: Layout): string[] => [
+  ...sectionNames(l),
+  OTHER,
+];
+export const isSectionIn = (l: Layout, s: string): boolean =>
+  l.sections.some((x) => x.name === s);
+export const isDocSectionIn = (l: Layout, s: string): boolean =>
+  s === OTHER || isSectionIn(l, s);
+export const isAdrSection = (l: Layout, s: string): boolean =>
+  l.adr !== undefined && l.adr === s;
 /** `  name - guide` lines for help text. */
 export const layoutGuideLines = (l: Layout, prefix = "  "): string =>
   l.sections.map((s) => `${prefix}${s.name} - ${s.guide}`).join("\n");
@@ -90,16 +102,17 @@ function str(v: unknown): string | undefined {
 }
 
 function toList(v: unknown): string[] {
-  if (Array.isArray(v)) return v.filter((x): x is string => typeof x === "string" && x !== "");
+  if (Array.isArray(v))
+    return v.filter((x): x is string => typeof x === "string" && x !== "");
   const s = str(v);
   return s === undefined ? [] : [s];
 }
 
 /** All non-ignored `.md` files under the docs dir (posix, relative), sorted. Dot-entries are always skipped. */
 function walk(ctx: Ctx, rel: string, out: string[]): void {
-  const entries = readdirSync(join(ctx.docsDir, rel), { withFileTypes: true }).sort(
-    (a, b) => cmp(a.name, b.name),
-  );
+  const entries = readdirSync(join(ctx.docsDir, rel), {
+    withFileTypes: true,
+  }).sort((a, b) => cmp(a.name, b.name));
   for (const e of entries) {
     if (e.name.startsWith(".")) continue;
     const next = rel === "" ? e.name : `${rel}/${e.name}`;
@@ -116,9 +129,13 @@ function walk(ctx: Ctx, rel: string, out: string[]): void {
  * Section for a docs-relative path: native folder first, then config map, else `other`
  * (indexed in place). Mapped = placed by config rather than by folder.
  */
-export function sectionOf(ctx: Ctx, path: string): { section: DocSection; mapped: boolean } {
+export function sectionOf(
+  ctx: Ctx,
+  path: string,
+): { section: DocSection; mapped: boolean } {
   const first = path.split("/")[0] as string;
-  if (path.includes("/") && isSectionIn(ctx.config.layout, first)) return { section: first, mapped: false };
+  if (path.includes("/") && isSectionIn(ctx.config.layout, first))
+    return { section: first, mapped: false };
   for (const [section, pats] of Object.entries(ctx.config.map)) {
     if (isDocSectionIn(ctx.config.layout, section) && matchesAny(pats, path)) {
       return { section, mapped: section !== OTHER };
@@ -133,7 +150,10 @@ export function loadDoc(ctx: Ctx, path: string): Doc {
   const file = path.slice(path.lastIndexOf("/") + 1);
   const slug = file.replace(/\.md$/i, "");
   const tagsRaw = parsed.data["tags"];
-  const adr = isAdrSection(ctx.config.layout, section) && !mapped ? ADR_FILE_RE.exec(file) : null;
+  const adr =
+    isAdrSection(ctx.config.layout, section) && !mapped
+      ? ADR_FILE_RE.exec(file)
+      : null;
   let title = str(parsed.data["title"]);
   let summary = str(parsed.data["summary"]);
   if (section === OTHER && (title === undefined || summary === undefined)) {
@@ -174,11 +194,9 @@ export function loadDocs(ctx: Ctx): Doc[] {
 
 export function requireDocsDir(ctx: Ctx): void {
   if (!existsSync(ctx.docsDir)) {
-    throw new AxiError(
-      `No docs folder at ${docsRel(ctx)}`,
-      "NOT_FOUND",
-      ["Run `docs-axi init` to scaffold docs/domain, docs/architecture, docs/decisions"],
-    );
+    throw new AxiError(`No docs folder at ${docsRel(ctx)}`, "NOT_FOUND", [
+      "Run `docs-axi init` to scaffold docs/domain, docs/architecture, docs/decisions",
+    ]);
   }
 }
 
@@ -187,7 +205,9 @@ export function requireDocsDir(ctx: Ctx): void {
  * `docs/domain/foo.md`, or an ADR number (`7`, `0007`).
  */
 export function resolveDocPath(ctx: Ctx, input: string, docs: Doc[]): Doc {
-  let p = toPosix(input).replace(/^\.\//, "").replace(/^docs\//, "");
+  let p = toPosix(input)
+    .replace(/^\.\//, "")
+    .replace(/^docs\//, "");
   if (/^\d{1,4}$/.test(p)) {
     const n = Number(p);
     const hits = docs.filter((d) => d.adrNumber === n);
@@ -196,7 +216,10 @@ export function resolveDocPath(ctx: Ctx, input: string, docs: Doc[]): Doc {
       throw new AxiError(
         `ADR number ${n} is used by ${hits.length} files`,
         "CONFLICT",
-        ["Run `docs-axi check` to see duplicates", ...hits.map((h) => `Use the full path: ${h.path}`)],
+        [
+          "Run `docs-axi check` to see duplicates",
+          ...hits.map((h) => `Use the full path: ${h.path}`),
+        ],
       );
     }
     throw new AxiError(`No ADR numbered ${n}`, "NOT_FOUND", [
@@ -215,7 +238,8 @@ export function resolveDocPath(ctx: Ctx, input: string, docs: Doc[]): Doc {
 
 export function nextAdrNumber(docs: Doc[]): number {
   let max = 0;
-  for (const d of docs) if (d.adrNumber !== undefined && d.adrNumber > max) max = d.adrNumber;
+  for (const d of docs)
+    if (d.adrNumber !== undefined && d.adrNumber > max) max = d.adrNumber;
   return max + 1;
 }
 

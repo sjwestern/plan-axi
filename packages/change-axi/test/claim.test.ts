@@ -7,8 +7,25 @@ beforeEach(async () => {
   process.env["TASKS_AXI_FILE"] = "";
   await repo.run("new", "demo", "Demo");
   await repo.run("step", "add", "demo", "First", "--owns", "src/a/");
-  await repo.run("step", "add", "demo", "Second", "--owns", "src/b/", "--after", "01-first");
-  await repo.run("write", "demo", "01", "--section", "Goal", "--body", "Do the first thing.");
+  await repo.run(
+    "step",
+    "add",
+    "demo",
+    "Second",
+    "--owns",
+    "src/b/",
+    "--after",
+    "01-first",
+  );
+  await repo.run(
+    "write",
+    "demo",
+    "01",
+    "--section",
+    "Goal",
+    "--body",
+    "Do the first thing.",
+  );
 });
 afterEach(() => repo.cleanup());
 
@@ -32,7 +49,11 @@ describe("claim", () => {
 
     await repo.run("status", "demo");
     const { execFileSync } = await import("node:child_process");
-    execFileSync("tasks-axi", ["done", "01-first", "--file", "specs/changes/active/demo/tasks.md"], { cwd: repo.dir });
+    execFileSync(
+      "tasks-axi",
+      ["done", "01-first", "--file", "specs/changes/active/demo/tasks.md"],
+      { cwd: repo.dir },
+    );
     const d = await repo.run("claim", "demo", "01");
     expect(d.code).not.toBe(0);
     expect(d.out).toContain("done");

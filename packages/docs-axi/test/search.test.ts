@@ -5,9 +5,27 @@ let repo: ReturnType<typeof tempRepo>;
 beforeEach(async () => {
   repo = tempRepo();
   await repo.run("init");
-  await repo.run("new", "domain", "Worktree launch", "--summary", "Launching worktrees");
-  await repo.run("new", "domain", "Worktree cleanup", "--summary", "Removing trees");
-  await repo.run("adr", "add", "Launch via enter", "--summary", "Use enter to launch worktree");
+  await repo.run(
+    "new",
+    "domain",
+    "Worktree launch",
+    "--summary",
+    "Launching worktrees",
+  );
+  await repo.run(
+    "new",
+    "domain",
+    "Worktree cleanup",
+    "--summary",
+    "Removing trees",
+  );
+  await repo.run(
+    "adr",
+    "add",
+    "Launch via enter",
+    "--summary",
+    "Use enter to launch worktree",
+  );
 });
 afterEach(() => repo.cleanup());
 
@@ -44,8 +62,12 @@ describe("search core", () => {
   });
 
   it("reports 0 matches, also with --all", async () => {
-    expect((await repo.run("search", "zzzz")).out).toContain("0 matches for: zzzz");
-    expect((await repo.run("search", "launch", "zzzz", "--all")).out).toContain("0 matches for: launch zzzz");
+    expect((await repo.run("search", "zzzz")).out).toContain(
+      "0 matches for: zzzz",
+    );
+    expect((await repo.run("search", "launch", "zzzz", "--all")).out).toContain(
+      "0 matches for: launch zzzz",
+    );
   });
 
   it("list --status still works", async () => {

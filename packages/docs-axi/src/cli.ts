@@ -1,44 +1,43 @@
-import { isAbsolute, resolve } from "node:path";
-import { basename } from "node:path";
+import { basename, isAbsolute, resolve } from "node:path";
 import { AxiError, runAxiCli } from "axi-sdk-js";
-import { sourceRepos } from "./repohost.js";
-import type { AxiRenderable } from "./types.js";
-import { findRepoRoot } from "./fsutil.js";
-import type { Ctx } from "./model.js";
-import { loadConfig } from "./config.js";
-import { checkCommand, CHECK_SPEC } from "./commands/check.js";
+import { ADR_HELP, adrCommand } from "./commands/adr.js";
+import { CHECK_SPEC, checkCommand } from "./commands/check.js";
+import { CONFIG_HELP, configCommand } from "./commands/config.js";
+import { MIGRATE_SPEC, migrateCommand } from "./commands/migrate.js";
 import {
+  homeCommand,
   LIST_SPEC,
+  listCommand,
   SEARCH_SPEC,
   SHOW_SPEC,
-  homeCommand,
-  listCommand,
   searchCommand,
   showCommand,
 } from "./commands/read.js";
 import {
-  INDEX_SPEC,
-  INIT_SPEC,
-  NEW_SPEC,
-  SUPERSEDE_SPEC,
-  UPDATE_SPEC,
-  indexCommand,
-  initCommand,
-  newCommand,
-  supersedeCommand,
-  updateCommand,
-} from "./commands/write.js";
-import {
   APPEND_SPEC,
-  SECTIONS_SPEC,
-  WRITE_SPEC,
   appendCommand,
+  SECTIONS_SPEC,
   sectionsCommand,
+  WRITE_SPEC,
   writeCommand,
 } from "./commands/sections.js";
-import { MIGRATE_SPEC, migrateCommand } from "./commands/migrate.js";
-import { CONFIG_HELP, configCommand } from "./commands/config.js";
-import { ADR_HELP, adrCommand } from "./commands/adr.js";
+import {
+  INDEX_SPEC,
+  INIT_SPEC,
+  indexCommand,
+  initCommand,
+  NEW_SPEC,
+  newCommand,
+  SUPERSEDE_SPEC,
+  supersedeCommand,
+  UPDATE_SPEC,
+  updateCommand,
+} from "./commands/write.js";
+import { loadConfig } from "./config.js";
+import { findRepoRoot } from "./fsutil.js";
+import type { Ctx } from "./model.js";
+import { sourceRepos } from "./repohost.js";
+import type { AxiRenderable } from "./types.js";
 import { VERSION } from "./version.js";
 
 export const DESCRIPTION =
@@ -68,13 +67,20 @@ examples:
 
 type Handler = (ctx: Ctx, args: string[]) => AxiRenderable;
 
-const QUALIFIED_HELP = "A <repo>:<path> reads another repo's docs, same as --repo <repo> (a conflicting --repo is an error).\nmore examples:\n";
+const QUALIFIED_HELP =
+  "A <repo>:<path> reads another repo's docs, same as --repo <repo> (a conflicting --repo is an error).\nmore examples:\n";
 
 const COMMANDS: Record<string, { run: Handler; help: string }> = {
-  init: { run: initCommand, help: `${INIT_SPEC.help}\nOptional: --sections <a,b,c> --adr <name|none> --guide name="text" applies the layout first.` },
+  init: {
+    run: initCommand,
+    help: `${INIT_SPEC.help}\nOptional: --sections <a,b,c> --adr <name|none> --guide name="text" applies the layout first.`,
+  },
   list: { run: listCommand, help: LIST_SPEC.help },
   search: { run: searchCommand, help: SEARCH_SPEC.help },
-  show: { run: showCommand, help: `${SHOW_SPEC.help}${QUALIFIED_HELP}  docs-axi show api:architecture/x.md --section Y\n` },
+  show: {
+    run: showCommand,
+    help: `${SHOW_SPEC.help}${QUALIFIED_HELP}  docs-axi show api:architecture/x.md --section Y\n`,
+  },
   new: { run: newCommand, help: NEW_SPEC.help },
   adr: { run: adrCommand, help: ADR_HELP },
   update: { run: updateCommand, help: UPDATE_SPEC.help },
@@ -82,7 +88,10 @@ const COMMANDS: Record<string, { run: Handler; help: string }> = {
   index: { run: indexCommand, help: INDEX_SPEC.help },
   check: { run: checkCommand, help: CHECK_SPEC.help },
   migrate: { run: migrateCommand, help: MIGRATE_SPEC.help },
-  sections: { run: sectionsCommand, help: `${SECTIONS_SPEC.help}${QUALIFIED_HELP}  docs-axi sections api:architecture/x.md\n` },
+  sections: {
+    run: sectionsCommand,
+    help: `${SECTIONS_SPEC.help}${QUALIFIED_HELP}  docs-axi sections api:architecture/x.md\n`,
+  },
   write: { run: writeCommand, help: WRITE_SPEC.help },
   append: { run: appendCommand, help: APPEND_SPEC.help },
   config: { run: configCommand, help: CONFIG_HELP },
@@ -111,7 +120,13 @@ function withoutRepoFlags(args: string[]): string[] {
 
 /** Read-only use of another repo's docs: these commands (and `adr list|search`) only. */
 function readsAcrossRepos(name: string, args: string[]): boolean {
-  if (name === "list" || name === "search" || name === "show" || name === "sections") return true;
+  if (
+    name === "list" ||
+    name === "search" ||
+    name === "show" ||
+    name === "sections"
+  )
+    return true;
   return name === "adr" && (args[0] === "list" || args[0] === "search");
 }
 
@@ -139,7 +154,10 @@ function splitQualified(
     if (colon <= 0) return undefined;
     const name = a.slice(0, colon);
     if (!isKnown(name) && !REPO_PREFIX.test(name)) return undefined;
-    return { repo: name, args: [...args.slice(0, i), a.slice(colon + 1), ...args.slice(i + 1)] };
+    return {
+      repo: name,
+      args: [...args.slice(0, i), a.slice(colon + 1), ...args.slice(i + 1)],
+    };
   }
   return undefined;
 }
@@ -161,12 +179,20 @@ export interface MainOptions {
 
 export async function main(options: MainOptions = {}): Promise<void> {
   const cwd = options.cwd ?? process.cwd();
-  const qualify = (command: string | undefined, args: string[]): { repo: string; args: string[] } | undefined => {
-    const known = (n: string): boolean => sourceRepos(findRepoRoot(cwd)).repos.some((r) => r.name === n);
+  const qualify = (
+    command: string | undefined,
+    args: string[],
+  ): { repo: string; args: string[] } | undefined => {
+    const known = (n: string): boolean =>
+      sourceRepos(findRepoRoot(cwd)).repos.some((r) => r.name === n);
     const q = splitQualified(command, args, known);
     const flag = valueFlag(args, "--repo");
     if (q && flag !== undefined && flag !== q.repo) {
-      throw new AxiError(`path names repo "${q.repo}" but --repo is "${flag}"`, "VALIDATION_ERROR", ["Pass one of them, or the same repo in both"]);
+      throw new AxiError(
+        `path names repo "${q.repo}" but --repo is "${flag}"`,
+        "VALIDATION_ERROR",
+        ["Pass one of them, or the same repo in both"],
+      );
     }
     return q;
   };
@@ -179,43 +205,88 @@ export async function main(options: MainOptions = {}): Promise<void> {
       if (!hit) {
         const known = sources.repos.map((r) => r.name);
         throw new AxiError(`no readable docs repo "${repo}"`, "NOT_FOUND", [
-          known.length > 0 ? `Repos: ${known.join(", ")}` : "No repo sets `docs` in [repos.<name>] of .plan-axi.toml",
-          ...(sources.unavailable.includes(repo) ? [`${repo} is configured but its checkout or docs dir is not readable`] : []),
+          known.length > 0
+            ? `Repos: ${known.join(", ")}`
+            : "No repo sets `docs` in [repos.<name>] of .plan-axi.toml",
+          ...(sources.unavailable.includes(repo)
+            ? [
+                `${repo} is configured but its checkout or docs dir is not readable`,
+              ]
+            : []),
         ]);
       }
-      return { root: hit.root, docsDir: hit.docsDir, config: loadConfig(hit.root), repoName: hit.name };
+      return {
+        root: hit.root,
+        docsDir: hit.docsDir,
+        config: loadConfig(hit.root),
+        repoName: hit.name,
+      };
     }
     const flag = docsFlag(args);
     const config = loadConfig(root);
-    const docsDir = flag === undefined ? resolve(root, config.layout.dir) : isAbsolute(flag) ? flag : resolve(cwd, flag);
+    const docsDir =
+      flag === undefined
+        ? resolve(root, config.layout.dir)
+        : isAbsolute(flag)
+          ? flag
+          : resolve(cwd, flag);
     return { root, docsDir, config };
   };
-  const commands: Record<string, (args: string[], ctx: Ctx | undefined) => AxiRenderable> = {};
+  const commands: Record<
+    string,
+    (args: string[], ctx: Ctx | undefined) => AxiRenderable
+  > = {};
   for (const [name, c] of Object.entries(COMMANDS)) {
     commands[name] = (rawArgs, ctx) => {
       const current = ctx as Ctx;
       const q = qualify(name, rawArgs);
-      const wantsRepo = valueFlag(rawArgs, "--repo") !== undefined || q !== undefined;
+      const wantsRepo =
+        valueFlag(rawArgs, "--repo") !== undefined || q !== undefined;
       const all = rawArgs.includes("--all-repos");
-      const args = wantsRepo || all ? withoutRepoFlags(q ? q.args : rawArgs) : rawArgs;
+      const args =
+        wantsRepo || all ? withoutRepoFlags(q ? q.args : rawArgs) : rawArgs;
       if ((wantsRepo || all) && !readsAcrossRepos(name, args)) {
-        throw new AxiError(`--repo and --all-repos only work with read commands`, "VALIDATION_ERROR", [
-          "Use them with list, search, show, sections, adr list or adr search; edit another repo's docs from that repo",
-        ]);
+        throw new AxiError(
+          `--repo and --all-repos only work with read commands`,
+          "VALIDATION_ERROR",
+          [
+            "Use them with list, search, show, sections, adr list or adr search; edit another repo's docs from that repo",
+          ],
+        );
       }
       if (all) {
         if (wantsRepo || name === "show" || name === "sections") {
-          throw new AxiError("--all-repos works with list, search, adr list and adr search, and not together with --repo", "VALIDATION_ERROR");
+          throw new AxiError(
+            "--all-repos works with list, search, adr list and adr search, and not together with --repo",
+            "VALIDATION_ERROR",
+          );
         }
         const here = resolveCtx([]);
         const out: Record<string, unknown> = {};
         out[basename(here.root)] = c.run(here, args);
         for (const r of sourceRepos(here.root).repos) {
-          out[r.name] = c.run({ root: r.root, docsDir: r.docsDir, config: loadConfig(r.root), repoName: r.name }, args);
+          out[r.name] = c.run(
+            {
+              root: r.root,
+              docsDir: r.docsDir,
+              config: loadConfig(r.root),
+              repoName: r.name,
+            },
+            args,
+          );
         }
         return out;
       }
-      if (name === "init" && args.some((arg) => arg === "--sections" || arg.startsWith("--sections=") || arg === "--adr" || arg.startsWith("--adr="))) {
+      if (
+        name === "init" &&
+        args.some(
+          (arg) =>
+            arg === "--sections" ||
+            arg.startsWith("--sections=") ||
+            arg === "--adr" ||
+            arg.startsWith("--adr="),
+        )
+      ) {
         const configResult = configCommand(current, args);
         const refreshed = resolveCtx(args);
         return { configuration: configResult, ...initCommand(refreshed, []) };
