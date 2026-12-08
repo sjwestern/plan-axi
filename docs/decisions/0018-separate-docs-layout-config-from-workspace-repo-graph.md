@@ -1,7 +1,7 @@
 ---
 title: Separate docs layout config from workspace repo graph
 summary: "Why [docs] layout always comes from the repo owning docsDir while [repos.*] comes from the workspace root"
-status: proposed
+status: accepted
 ---
 
 # Separate docs layout config from workspace repo graph

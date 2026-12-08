@@ -40,5 +40,5 @@ Manage with `docs-axi` (search, new, update, check). Keep files small and single
 - [0015 ADR refs resolve across configured repos](decisions/0015-adr-refs-resolve-across-configured-repos.md) - Why plan ADR refs also resolve against ADRs in repos that set a docs key, with repo-qualified refs (accepted)
 - [0016 docs-axi reads and checks docs across configured repos](decisions/0016-docs-axi-reads-and-checks-docs-across-configured-repos.md) - Why docs-axi gains --repo, --all-repos and cross-repo ADR ref and doc link checks, and why repo config moved into docs-axi (accepted)
 - [0017 Docs impact paths carry an optional repo prefix](decisions/0017-docs-impact-paths-carry-an-optional-repo-prefix.md) - Why Docs impact entries may be repo:path with repo-root-relative paths, checked per repo in the slug worktree (accepted)
-- [0018 Separate docs layout config from workspace repo graph](decisions/0018-separate-docs-layout-config-from-workspace-repo-graph.md) - Why [docs] layout always comes from the repo owning docsDir while [repos.*] comes from the workspace root (proposed)
+- [0018 Separate docs layout config from workspace repo graph](decisions/0018-separate-docs-layout-config-from-workspace-repo-graph.md) - Why [docs] layout always comes from the repo owning docsDir while [repos.*] comes from the workspace root (accepted)
 <!-- docs-axi:index:end -->
