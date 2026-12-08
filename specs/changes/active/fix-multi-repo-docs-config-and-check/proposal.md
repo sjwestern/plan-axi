@@ -46,9 +46,9 @@ Alternatives considered: duplicating child sections in the orchestration repo's 
 
 ## Docs impact
 
-- docs/decisions/0018-separate-docs-layout-config-from-workspace-repo-graph.md - new: ADR separating layout ownership from workspace repo graph ownership.
-- docs/domain/cli-quick-reference.md - update: document --repo and --all-repos on check and config, --docs config root behavior, and [workspace] root.
-- docs/architecture/plan-workflow.md - update: note per-repo [docs] layout ownership and bidirectional cross-repo links via [workspace] root.
+- `docs/decisions/0018-separate-docs-layout-config-from-workspace-repo-graph.md` - new: ADR separating layout ownership from workspace repo graph ownership.
+- `docs/domain/cli-quick-reference.md` - update: document --repo and --all-repos on check and config, --docs config root behavior, and [workspace] root.
+- `docs/architecture/plan-workflow.md` - update: note per-repo [docs] layout ownership and bidirectional cross-repo links via [workspace] root.
 
 ## Risks and open questions
 
