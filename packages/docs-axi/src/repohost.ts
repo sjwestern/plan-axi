@@ -3,12 +3,12 @@
  * checkout reached from WSL) and their ADRs. Shared by docs-axi (read and check across repos) and change-axi.
  */
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { AxiError } from "axi-sdk-js";
-import { type AdrInfo, adrInfos } from "./adrrefs.js";
-import { loadConfig, loadRawConfig, type Value } from "./config.js";
+import { adrInfos, type AdrInfo } from "./adrrefs.js";
+import { loadConfig, loadRawConfig, parseToml, type Value } from "./config.js";
 import { loadDocs } from "./model.js";
 
 export const REPO_PLATFORMS = ["windows", "native"] as const;
@@ -62,9 +62,38 @@ export function repoConfigs(raw: Record<string, Value>): RepoConfig[] {
   return out;
 }
 
-/** Merged user+repo `[repos.*]` config (repo file overrides user file per key). */
-export function readRepoConfigs(root: string): RepoConfig[] {
-  return repoConfigs(loadRawConfig(root));
+/** `[workspace] root` from a repo's config, expanded (`~/`) and resolved against `repoRoot`. */
+export function readWorkspaceRoot(repoRoot: string, host: HostEnv = defaultHost()): string | undefined {
+  const raw = loadRawConfig(repoRoot)["workspace.root"];
+  if (typeof raw !== "string" || raw.trim() === "") return undefined;
+  return resolve(repoRoot, expandHome(raw.trim(), host.home));
+}
+
+function readWorkspaceRepoConfigs(root: string, host: HostEnv): { configs: RepoConfig[]; workspaceUnavailable?: string } {
+  const wsRoot = readWorkspaceRoot(root, host);
+  if (wsRoot === undefined || resolve(wsRoot) === resolve(root)) {
+    return { configs: repoConfigs(loadRawConfig(root)) };
+  }
+  if (!existsSync(wsRoot)) {
+    return { configs: repoConfigs(loadRawConfig(root)), workspaceUnavailable: wsRoot };
+  }
+  let wsConfigs: RepoConfig[];
+  try {
+    wsConfigs = repoConfigs(loadRawConfig(wsRoot));
+  } catch {
+    return { configs: repoConfigs(loadRawConfig(root)), workspaceUnavailable: wsRoot };
+  }
+  const localFile = join(root, ".plan-axi.toml");
+  const localConfigs = existsSync(localFile) ? repoConfigs(parseToml(readFileSync(localFile, "utf8"), localFile)) : [];
+  const merged = new Map<string, RepoConfig>();
+  for (const c of wsConfigs) merged.set(c.name, c);
+  for (const c of localConfigs) merged.set(c.name, c);
+  return { configs: [...merged.values()] };
+}
+
+/** Merged user+workspace+repo `[repos.*]` config (local overrides workspace on name collision). */
+export function readRepoConfigs(root: string, host: HostEnv = defaultHost()): RepoConfig[] {
+  return readWorkspaceRepoConfigs(root, host).configs;
 }
 
 export interface RunResult {
@@ -182,19 +211,31 @@ export interface SourceRepos {
   repos: SourceRepo[];
   /** Names of source repos whose checkout or docs dir could not be read. */
   unavailable: string[];
+  /** Set when `[workspace] root` is configured but missing or unreadable. */
+  workspaceUnavailable?: string;
 }
 
-/** Repos that set `docs`, resolved to checkout and docs dir. The plan repo itself is skipped. A missing checkout is reported, never thrown. */
+/** Repos that set `docs`, resolved to checkout and docs dir. The excluded repo (defaults to `sourcesRoot`) is skipped. A missing checkout is reported, never thrown. */
 export function sourceRepos(
-  planRoot: string,
+  sourcesRoot: string,
   host: HostEnv = defaultHost(),
+  excludeRoot?: string,
 ): SourceRepos {
-  const out: SourceRepos = { repos: [], unavailable: [] };
-  for (const cfg of readRepoConfigs(planRoot)) {
+  const { configs, workspaceUnavailable } = readWorkspaceRepoConfigs(
+    sourcesRoot,
+    host,
+  );
+  const out: SourceRepos = {
+    repos: [],
+    unavailable: [],
+    ...(workspaceUnavailable ? { workspaceUnavailable } : {}),
+  };
+  const skip = resolve(excludeRoot ?? sourcesRoot);
+  for (const cfg of configs) {
     if (cfg.docs === undefined) continue;
     try {
       const root = resolveRepoPath(cfg, host).path;
-      if (resolve(root) === resolve(planRoot)) continue;
+      if (resolve(root) === skip) continue;
       const docsDir = resolve(root, cfg.docs);
       if (!existsSync(docsDir)) {
         out.unavailable.push(cfg.name);
@@ -213,17 +254,25 @@ export interface SourceDocPaths {
   docs: Map<string, Set<string>>;
   /** Names of source repos whose checkout or docs dir could not be read. */
   unavailable: string[];
+  /** Set when `[workspace] root` is configured but missing or unreadable. */
+  workspaceUnavailable?: string;
 }
 
 /** Doc paths of each source repo, loaded once per run to resolve `<repo>:<path>` links. */
 export function loadSourceDocPaths(
-  planRoot: string,
+  sourcesRoot: string,
   host: HostEnv = defaultHost(),
+  excludeRoot?: string,
 ): SourceDocPaths {
-  const { repos, unavailable } = sourceRepos(planRoot, host);
+  const { repos, unavailable, workspaceUnavailable } = sourceRepos(
+    sourcesRoot,
+    host,
+    excludeRoot,
+  );
   const out: SourceDocPaths = {
     docs: new Map(),
     unavailable: [...unavailable],
+    ...(workspaceUnavailable ? { workspaceUnavailable } : {}),
   };
   for (const r of repos) {
     try {
@@ -245,15 +294,26 @@ export interface SourceAdrs {
   adrs: AdrInfo[];
   /** Names of source repos whose checkout or docs dir could not be read. */
   unavailable: string[];
+  /** Set when `[workspace] root` is configured but missing or unreadable. */
+  workspaceUnavailable?: string;
 }
 
 /** ADRs of each source repo, read from its configured main checkout with that repo's own docs layout. */
 export function loadSourceAdrs(
-  planRoot: string,
+  sourcesRoot: string,
   host: HostEnv = defaultHost(),
+  excludeRoot?: string,
 ): SourceAdrs {
-  const { repos, unavailable } = sourceRepos(planRoot, host);
-  const out: SourceAdrs = { adrs: [], unavailable: [...unavailable] };
+  const { repos, unavailable, workspaceUnavailable } = sourceRepos(
+    sourcesRoot,
+    host,
+    excludeRoot,
+  );
+  const out: SourceAdrs = {
+    adrs: [],
+    unavailable: [...unavailable],
+    ...(workspaceUnavailable ? { workspaceUnavailable } : {}),
+  };
   for (const r of repos) {
     try {
       const docs = loadDocs({

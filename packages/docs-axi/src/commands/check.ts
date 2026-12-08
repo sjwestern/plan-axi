@@ -92,6 +92,17 @@ function checkQualifiedLink(
   const names = [...src.paths.docs.keys(), ...src.paths.unavailable];
   if (!names.includes(prefix)) {
     if (prefix.length === 1 || KNOWN_SCHEMES.has(prefix.toLowerCase())) return;
+    if (src.paths.workspaceUnavailable !== undefined) {
+      if (!src.warned.has("workspace")) {
+        src.warned.add("workspace");
+        src.warnings.push({
+          code: "DOC_SOURCE_UNAVAILABLE",
+          path: "workspace",
+          detail: `workspace root ${src.paths.workspaceUnavailable} is not readable; cross-repo links are not checked`,
+        });
+      }
+      return;
+    }
     src.warnings.push({
       code: "UNKNOWN_LINK_REPO",
       path: d.path,
@@ -199,10 +210,11 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
   const byNumber = new Map<number, Doc[]>();
   const adrs = adrInfos(docs);
   // ADRs of other repos with a `docs` key in [repos.<name>]: docs may cite them, unqualified or as <repo>:ADR-NNNN-slug.
-  const sources = loadSourceAdrs(ctx.root);
+  const sourcesRoot = ctx.sourcesRoot ?? ctx.root;
+  const sources = loadSourceAdrs(sourcesRoot, undefined, ctx.root);
   const refAdrs = [...adrs, ...sources.adrs];
   const linkSrc: LinkSources = {
-    paths: loadSourceDocPaths(ctx.root),
+    paths: loadSourceDocPaths(sourcesRoot, undefined, ctx.root),
     warned: new Set(),
     warnings,
   };
@@ -212,10 +224,24 @@ export function checkCommand(ctx: Ctx, args: string[]): AxiStructuredOutput {
       path: name,
       detail: `repo ${name}: checkout or docs dir not readable; its ADRs are not used to resolve refs`,
     });
+  if (sources.workspaceUnavailable !== undefined) {
+    warnings.push({
+      code: "ADR_SOURCE_UNAVAILABLE",
+      path: "workspace",
+      detail: `workspace root ${sources.workspaceUnavailable} is not readable; workspace ADRs are not used to resolve refs`,
+    });
+  }
   for (const d of docs) {
     for (const e of d.parsed.errors) add("FRONTMATTER_PARSE", d.path, e);
-    for (const p of checkRefs(d.parsed.body, refAdrs, { qualified: true }))
+    for (const p of checkRefs(d.parsed.body, refAdrs, { qualified: true })) {
+      if (
+        sources.workspaceUnavailable !== undefined &&
+        p.code === "ADR_REF_UNKNOWN" &&
+        / in repo /.test(p.detail)
+      )
+        continue;
       add(p.code, d.path, p.detail);
+    }
     checkChangeRefs(d, warnings);
     // Docs outside the layout are indexed in place: no style checks, but dead links are reported (warnings).
     if (d.section === "other") {

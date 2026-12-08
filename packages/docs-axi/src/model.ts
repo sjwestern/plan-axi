@@ -63,6 +63,8 @@ export interface Ctx {
   config: DocsConfig;
   /** Set when the docs belong to a source repo other than the plan repo; printed refs get a `<repoName>:` prefix. */
   repoName?: string;
+  /** Repo root whose `[repos.*]` graph is used for cross-repo resolution (defaults to `root`). */
+  sourcesRoot?: string;
 }
 
 /** A doc path or ADR number as printed for this ctx: `repo:ref` for another repo, plain otherwise. */
