@@ -43,7 +43,9 @@ backlog.md                               one tasks-axi task per change
 
 A change can edit repos besides the plan repo. See ADR-0014-changes-span-repos-with-one-worktree-per-repo-and-bases-in.
 
-- Config: `[repos.<name>]` in `.plan-axi.toml` with `path` (home-relative), optional `platform = "windows"` (only meaningful under WSL; elsewhere ignored) and optional `git` / `treehouse` command overrides.
+- Config: `[repos.<name>]` in the orchestration repo's `.plan-axi.toml` with `path` (home-relative), optional `platform = "windows"` (only meaningful under WSL; elsewhere ignored) and optional `git` / `treehouse` command overrides. Include the orchestration repo itself when child repos need bidirectional links or ADR references back to it.
+- Each repo owns its own `[docs]` layout. A read command with `--docs <repo>/docs`, `--repo <name>` or `--all-repos` loads each target repo's layout instead of the caller's. `docs-axi check` and `docs-axi config` both accept `--repo` and `--all-repos`.
+- The orchestration repo owns the `[repos.*]` graph. A child repo points back with `[workspace] root = "../orch"`; standalone docs-axi runs then use the orchestration repo's sources while keeping the child's local `[docs]` layout. The root is resolved from the child repo, and a missing workspace checkout produces source warnings rather than failing the check.
 - Optional `docs = "<dir>"` on a repo makes its ADRs citable from plans (unqualified or `repo:ADR-NNNN-slug`). See ADR-0015-adr-refs-resolve-across-configured-repos.
 - Docs cite another repo's docs with qualified links, `[text](repo:path.md)`, not prose paths; `docs-axi check` verifies them (`BROKEN_LINK`, `DOC_SOURCE_UNAVAILABLE`).
 - Proposal header `Repos: name@base, name` lists the extra repos. Base lives in the plan because it varies per change; no `@base` means the repo default branch. The plan repo is implicit.

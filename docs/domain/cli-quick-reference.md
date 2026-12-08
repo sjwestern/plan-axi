@@ -18,7 +18,9 @@ docs-axi adr list --status accepted        # all|proposed|accepted|superseded|de
 docs-axi adr list --full                   # adds decision text, superseded-by
 docs-axi adr search cache --all
 docs-axi search billing --repo api            # read another repo's docs (repo with docs = "..." in [repos.<name>])
-docs-axi adr list --all-repos                 # this repo plus every such repo, one result per repo (read commands only)
+docs-axi adr list --all-repos              # this repo plus every such repo, one result per repo
+docs-axi check --repo api                  # check another repo with that repo's layout and the workspace repo graph
+docs-axi check --all-repos                 # check this repo and every configured repo with docs
 docs-axi adr renumber ADR-0007-use-postgres   # next free number; rewrites refs (--to <n>)
 docs-axi adr fix-refs                      # rewrite bare ADR refs to ADR-NNNN-slug
 docs-axi sections domain/billing           # headings and refs
@@ -31,6 +33,8 @@ docs-axi adr add "Use Postgres" --summary "Why jobs live in Postgres" \
 docs-axi update 7 --status accepted
 docs-axi check
 docs-axi config                            # effective layout: dir, sections, guides
+docs-axi config --repo api                 # show api's effective layout
+docs-axi config --all-repos                # show one effective layout per repo
 docs-axi config --sections guides,reference,adr --adr adr
 ```
 
@@ -67,7 +71,7 @@ change-axi setup [--remove]                # managed plan-axi block in AGENTS.md
 change-axi archive split-auth --dry-run    # then --commit; accepts the change's ADRs
 change-axi finish split-auth [--dry-run] [--delete-branch]   # on main: archive if needed, ff-merge the branch, release the worktree, optionally delete the branch; safe to rerun if the return got stuck (editor still open)
 ```
-Multi-repo changes: configure `[repos.<name>]` and list the repos in the proposal header; `start`/`enter` then lease a worktree per repo and `finish` merges them all, plan repo last.
+Multi-repo changes: configure `[repos.<name>]` and list the repos in the proposal header; `start`/`enter` then lease a worktree per repo and `finish` merges them all, plan repo last. Each repo owns its `[docs]` layout. A read command with `--docs <other-repo>/docs` loads `[docs]` from the repo that owns that docs directory; cross-repo sources still come from the calling orchestration repo.
 
 ```toml
 [repos.api]
@@ -77,6 +81,15 @@ git = "git.exe"               # optional command overrides
 treehouse = "treehouse.exe"
 docs = "docs"                   # optional; relative docs dir: plans may cite this repo's ADRs (see ADR references)
 ```
+
+A child repo can point standalone docs-axi runs back to the orchestration repo's `[repos.*]` graph. The `root` is expanded like a repo path and resolved relative to the child repo.
+
+```toml
+[workspace]
+root = "../orch"
+```
+
+`[repos.*]` still belongs in the orchestration repo, including a `docs` entry for that repo when child repos need bidirectional links or ADR references back to it. If the workspace checkout is unavailable, cross-repo checks warn and continue.
 
 ```text
 Repos: api@release/2.1, web          # proposal header; no @base = repo default branch
