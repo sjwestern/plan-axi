@@ -1,56 +1,85 @@
 # Changelog
 
+## 0.8.0 - 2026-12-08
+
+### Bug fixes
+- **docs-axi:** Resolve multi-repo checks from target config
+- **change-axi:** Validate workspace root config
+
+
+### Documentation
+- **workflow:** Document multi-repo docs config
+
+
+### Features
+- **docs-axi:** Separate sourcesRoot and support workspace.root
+
+
+### Tests
+- Isolate git config in vitest runs
+
 ## 0.7.1 - 2026-12-01
 
 ### Refactor
-- **skills:** Split `plan-apply` into progressive-disclosure `references/` (`launch.md`, `multi-repo.md`, `plan-changes.md`), keeping Execute inline in `SKILL.md`
+- **skills:** Split plan-apply into progressive-disclosure references
 
-## 0.7.0 - 2026-11-20
-
-### Features
-- **change-axi:** Docs impact entries may carry a repo prefix (`api:docs/x.md`, path relative to that repo root); `archive` and `finish` check them in the repo's slug worktree (else its base checkout) instead of the plan repo
+## 0.7.0 - 2026-11-23
 
 ### Bug fixes
-- **change-axi:** `archive` and `finish` no longer fail with "Docs impact lists ... but it does not exist" for docs in other repos; touched is checked per repo with `<base>...<slug>`, and `--skip-docs-check` skips only the untouched list
+- **change-axi:** Check repo-prefixed docs impact in the right repo
+
+
+### Documentation
+- **plan-workflow:** Describe repo-prefixed docs impact paths
+
+
+### Features
+- **change-axi:** Parse repo-prefixed docs impact paths
 
 ## 0.6.0 - 2026-11-19
 
 ### Features
-- **change-axi:** `check` validates the step `Docs:` header: `NO_DOCS`, `DOCS_NONE_MIXED`, `DOCS_MISSING` and `DOCS_NO_FRONTMATTER` warnings
+- **change-axi:** Validate step Docs header in check
 
 ## 0.5.0 - 2026-11-19
 
+### Documentation
+- **docs-axi:** Document repo-qualified doc links
+
+
 ### Features
-- **docs-axi:** Check repo-qualified doc links `[text](repo:path.md)` (`BROKEN_LINK`, `DOC_SOURCE_UNAVAILABLE`), accept `repo:path` in show and sections, and print `repo:path` for other repos' rows in list, search and adr list or search
+- **docs-axi:** Check repo-qualified doc links
+- **docs-axi:** Accept repo:path in show and sections
+- **docs-axi:** Print repo:path for docs read from other repos
 
 ## 0.4.0 - 2026-11-17
 
 ### Features
-- **docs-axi:** Read other repos' docs with `--repo <name>` and every repo with `--all-repos` (list, search, show, sections, adr list and search), and resolve ADR refs in `docs-axi check` against repos with a `docs` key, including `repo:ADR-NNNN-slug`
-
-### Chores
-- **docs-axi:** Repo config, host detection and path resolution move from change-axi into docs-axi (no behaviour change for change-axi)
+- **docs-axi:** Read and check docs across configured repos
 
 ## 0.3.0 - 2026-11-17
 
-### Features
-- **change-axi:** Add a `docs` key to `[repos.<name>]` so plans can cite ADRs that live in other repos, including `repo:ADR-NNNN-slug` refs and ambiguity errors
-
 ### Bug fixes
 - **change-axi:** Do not flag backlog.md and .tasks.toml as outside Owns
-- **change-axi:** Archive in a plan repo with no docs dir
 - **plan-axi:** Skip skills that already exist instead of failing install
+- **change-axi:** Archive in a plan repo with no docs dir
+
 
 ### Documentation
 - **plan-axi:** Document cross-repo ADR refs
+- **plan-axi:** Skills install skips existing skills
+
+
+### Features
+- **change-axi:** Add docs key to repo config and a source ADR loader
+- **change-axi:** Resolve and qualify ADR refs across source repos
 
 ## 0.2.0 - 2026-11-17
 
 ### Features
-- **tools:** Add a base tool manifest and installer scripts (sh and ps1), with NuGet global tool support
+- **tools:** Add base tool manifest and installer
+- **tools:** Support NuGet global tools in the manifest
 
-### Chores
-- **publication:** Add MIT license and private-content commit guard
 
 ### Tests
 - **change-axi:** Cover plan repos with no code
