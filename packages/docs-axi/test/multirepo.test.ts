@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { main } from "../src/cli.js";
 import { tempRepo } from "./helpers.js";
 
 let code: string;
@@ -20,6 +21,15 @@ const doc = (root: string, file: string, title: string, body: string): void => {
     join(root, "docs/architecture", file),
     `---\ntitle: ${title}\nsummary: ${title} summary\n---\n\n# ${title}\n\n${body}\n`,
   );
+};
+
+const runAt = async (cwd: string, ...argv: string[]): Promise<{ out: string; code: number }> => {
+  let out = "";
+  process.exitCode = undefined;
+  await main({ argv, cwd, stdout: { write: (chunk: string) => ((out += chunk), true) } });
+  const code = typeof process.exitCode === "number" ? process.exitCode : 0;
+  process.exitCode = undefined;
+  return { out, code };
 };
 
 beforeEach(async () => {
@@ -42,6 +52,62 @@ afterEach(() => {
 });
 
 describe("docs across repos", () => {
+  it("uses the target repo layout for --docs, --repo and --all-repos check and config", async () => {
+    writeFileSync(join(t.dir, ".plan-axi.toml"), `[repos.api]\npath = "${code}"\ndocs = "docs"\n`);
+    writeFileSync(join(code, ".plan-axi.toml"), `[docs]\nsections = ["architecture", "decisions", "flows"]\nadr = "decisions"\n[docs.section.flows]\nguide = "Service flows"\n`);
+    mkdirSync(join(code, "docs/flows"), { recursive: true });
+    writeFileSync(join(code, "docs/flows/x.md"), "---\ntitle: X\nsummary: X flow\n---\n\n# X\n");
+    await runAt(code, "index");
+
+    for (const result of [
+      await t.run("check", "--docs", join(code, "docs")),
+      await t.run("check", "--repo", "api"),
+      await t.run("check", "--all-repos"),
+    ]) {
+      expect(result.code).toBe(0);
+      expect(result.out).not.toContain("UNMANAGED");
+    }
+    const config = await t.run("config", "--repo", "api");
+    expect(config.code).toBe(0);
+    expect(config.out).toContain("flows");
+  });
+
+  it("checks bidirectional repo links from an orchestrator and a standalone child", async () => {
+    writeFileSync(join(t.dir, ".plan-axi.toml"), `[repos.orch]\npath = "${t.dir}"\ndocs = "docs"\n\n[repos.api]\npath = "${code}"\ndocs = "docs"\n`);
+    writeFileSync(join(code, ".plan-axi.toml"), `[workspace]\nroot = "${t.dir}"\n\n[docs]\nsections = ["architecture", "decisions"]\nadr = "decisions"\n`);
+    doc(t.dir, "flow.md", "Flow", "See [billing](api:architecture/billing.md).");
+    doc(code, "billing.md", "Billing rules", "See [flow](orch:architecture/flow.md).");
+    await t.run("index");
+    await runAt(code, "index");
+
+    expect((await t.run("check")).code).toBe(0);
+    expect((await t.run("check", "--repo", "api")).code).toBe(0);
+    expect((await runAt(code, "check")).code).toBe(0);
+  });
+
+  it("warns and succeeds when a child's workspace root is unavailable", async () => {
+    const missing = join(code, "missing-workspace");
+    writeFileSync(join(code, ".plan-axi.toml"), `[workspace]\nroot = "${missing}"\n`);
+    doc(code, "links.md", "Links", "See [flow](orch:architecture/flow.md) and orch:ADR-0001-own-decision.");
+    await runAt(code, "index");
+
+    const result = await runAt(code, "check");
+    expect(result.code).toBe(0);
+    expect(result.out).toContain("DOC_SOURCE_UNAVAILABLE");
+    expect(result.out).toContain("ADR_SOURCE_UNAVAILABLE");
+  });
+
+  it("keeps --all-repos check failing when a later repo succeeds", async () => {
+    mkdirSync(join(t.dir, "docs/architecture"), { recursive: true });
+    writeFileSync(join(t.dir, "docs/architecture/broken.md"), "# Broken\n");
+    await t.run("index");
+    expect((await runAt(code, "index")).code).toBe(0);
+
+    const result = await t.run("check", "--all-repos");
+    expect(result.code).toBe(1);
+    expect(result.out).toContain("NO_FRONTMATTER");
+  });
+
   it("reads another repo with --repo", async () => {
     const r = await t.run("search", "invoices", "--repo", "app");
     expect(r.out).toContain("architecture/billing.md");

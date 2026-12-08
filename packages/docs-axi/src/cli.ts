@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { basename, isAbsolute, resolve } from "node:path";
 import { AxiError, runAxiCli } from "axi-sdk-js";
 import { ADR_HELP, adrCommand } from "./commands/adr.js";
@@ -36,7 +37,7 @@ import {
 import { loadConfig } from "./config.js";
 import { findRepoRoot } from "./fsutil.js";
 import type { Ctx } from "./model.js";
-import { sourceRepos } from "./repohost.js";
+import { readRepoConfigs, sourceRepos } from "./repohost.js";
 import type { AxiRenderable } from "./types.js";
 import { VERSION } from "./version.js";
 
@@ -48,9 +49,9 @@ commands[15]:
   (none)=docs map, init, list, search, show, sections, write, append, new, adr, update, supersede, index, check, migrate, config
 flags[4]:
   --docs <dir> (after command; default <repo>/docs), --help, -v/-V/--version
-  --repo <name> (read commands: list, search, show, sections, adr list|search; reads that repo's docs, a repo with a docs key in [repos.<name>] of .plan-axi.toml)
+  --repo <name> (read commands: list, search, show, sections, check, config, adr list|search; reads that repo's docs, a repo with a docs key in [repos.<name>] of .plan-axi.toml)
   <repo>:<path> (show, sections; same as --repo <repo> with <path>)
-  --all-repos (list, search, adr list|search; runs the command in this repo and every such repo, one result per repo)
+  --all-repos (list, search, check, config, adr list|search; runs the command in this repo and every such repo, one result per repo)
 examples:
   docs-axi
   docs-axi search billing invoice
@@ -121,12 +122,16 @@ function withoutRepoFlags(args: string[]): string[] {
 /** Read-only use of another repo's docs: these commands (and `adr list|search`) only. */
 function readsAcrossRepos(name: string, args: string[]): boolean {
   if (
-    name === "list" ||
-    name === "search" ||
-    name === "show" ||
-    name === "sections"
+    ["list", "search", "show", "sections", "check"].includes(name)
   )
     return true;
+  if (name === "config") {
+    return !args.some((arg) =>
+      ["--dir", "--sections", "--adr", "--guide"].some(
+        (flag) => arg === flag || arg.startsWith(`${flag}=`),
+      ),
+    );
+  }
   return name === "adr" && (args[0] === "list" || args[0] === "search");
 }
 
@@ -220,17 +225,20 @@ export async function main(options: MainOptions = {}): Promise<void> {
         docsDir: hit.docsDir,
         config: loadConfig(hit.root),
         repoName: hit.name,
+        sourcesRoot: root,
       };
     }
     const flag = docsFlag(args);
+    if (flag !== undefined) {
+      const docsDir = isAbsolute(flag) ? flag : resolve(cwd, flag);
+      const candidateRoot = findRepoRoot(docsDir);
+      const targetRoot = existsSync(resolve(candidateRoot, ".git")) ? candidateRoot : root;
+      const config = loadConfig(targetRoot);
+      const sourcesRoot = root !== targetRoot && readRepoConfigs(root).length > 0 ? root : undefined;
+      return { root: targetRoot, docsDir, config, ...(sourcesRoot ? { sourcesRoot } : {}) };
+    }
     const config = loadConfig(root);
-    const docsDir =
-      flag === undefined
-        ? resolve(root, config.layout.dir)
-        : isAbsolute(flag)
-          ? flag
-          : resolve(cwd, flag);
-    return { root, docsDir, config };
+    return { root, docsDir: resolve(root, config.layout.dir), config };
   };
   const commands: Record<
     string,
@@ -250,31 +258,36 @@ export async function main(options: MainOptions = {}): Promise<void> {
           `--repo and --all-repos only work with read commands`,
           "VALIDATION_ERROR",
           [
-            "Use them with list, search, show, sections, adr list or adr search; edit another repo's docs from that repo",
+            "Use them with list, search, show, sections, check, config, adr list or adr search; edit another repo's docs from that repo",
           ],
         );
       }
       if (all) {
         if (wantsRepo || name === "show" || name === "sections") {
           throw new AxiError(
-            "--all-repos works with list, search, adr list and adr search, and not together with --repo",
+            "--all-repos works with list, search, check, config and adr list and adr search, and not together with --repo",
             "VALIDATION_ERROR",
           );
         }
         const here = resolveCtx([]);
         const out: Record<string, unknown> = {};
-        out[basename(here.root)] = c.run(here, args);
+        let failed = false;
+        const run = (ctx: Ctx): AxiRenderable => {
+          const result = c.run(ctx, args);
+          if (name === "check" && process.exitCode === 1) failed = true;
+          return result;
+        };
+        out[basename(here.root)] = run({ ...here, sourcesRoot: here.root });
         for (const r of sourceRepos(here.root).repos) {
-          out[r.name] = c.run(
-            {
-              root: r.root,
-              docsDir: r.docsDir,
-              config: loadConfig(r.root),
-              repoName: r.name,
-            },
-            args,
-          );
+          out[r.name] = run({
+            root: r.root,
+            docsDir: r.docsDir,
+            config: loadConfig(r.root),
+            repoName: r.name,
+            sourcesRoot: here.root,
+          });
         }
+        if (failed) process.exitCode = 1;
         return out;
       }
       if (
