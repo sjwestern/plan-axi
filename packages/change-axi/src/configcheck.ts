@@ -52,6 +52,7 @@ export const KNOWN_KEYS: readonly string[] = [
   "docs.sections",
   "docs.adr",
   "docs.ignore",
+  "workspace.root",
   "docs.map.<n>",
   "docs.section.<n>.guide",
 ];
@@ -175,6 +176,7 @@ function checkValue(
       );
     return nonEmpty(v) ? [] : err(`tier "${last}" must map to a profile name`);
   }
+  if (key === "workspace.root") return nonEmpty(v) ? [] : err("workspace.root must be a non-empty string");
   if (key === "propose.default_tier") {
     return isStr(v) && (TIERS as readonly string[]).includes(v.trim())
       ? []
